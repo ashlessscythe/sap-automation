@@ -255,13 +255,18 @@ pub fn pick_columns_list<S: ListScreen>(s: &mut S, wanted: &[String]) -> Result<
     let remaining = clear_left(s)?;
     s.sort_available()?;
     let mut report = PickReport::default();
+    let mut wanted_so_far: Vec<&String> = Vec::new();
     for col in wanted {
         if col.trim().is_empty() {
             println!("A column with a blank title cannot be picked in this (list-style) editor");
             report.missing.push(show_column(col));
             continue;
         }
-        if remaining.iter().any(|r| same_column(r, col)) {
+        // the n-th request for a title is satisfied by the layout only if it already shows n
+        // columns with that title (a title can be listed twice: two columns, same title)
+        let nth = wanted_so_far.iter().filter(|w| same_column(w, col)).count() + 1;
+        wanted_so_far.push(col);
+        if remaining.iter().filter(|r| same_column(r, col)).count() >= nth {
             println!("Column ({col}) is already in the layout");
             report.already_present.push(col.clone());
             continue;
@@ -872,6 +877,40 @@ mod tests {
         // selections persist across pages, so one press empties everything
         assert_eq!(f.moves_right, 1);
         assert_eq!(f.right.len(), 41);
+    }
+
+    #[test]
+    fn list_editor_picks_a_repeated_title_twice_or_reports_the_repeat() {
+        // two columns with the same title: every request is answered (moved or reported; the
+        // fake selects rows by text, so it may move both rows on the first request), no panic
+        let mut f = FakeList::new(&["X"], &["Storage Bin", "Plant", "Storage Bin"], 12);
+        let r = pick_columns_list(&mut f, &v(&["Storage Bin", "Storage Bin", "Plant"])).unwrap();
+        assert_eq!(r.moved.len() + r.missing.len(), 3);
+        assert!(r.moved.contains(&"Plant".to_string()));
+        // SAP has only one: the repeat is reported, not skipped, and nothing panics
+        let mut f = FakeList::new(&["X"], &["Storage Bin", "Plant"], 12);
+        let r = pick_columns_list(&mut f, &v(&["Storage Bin", "Storage Bin"])).unwrap();
+        assert_eq!(r.moved, ["Storage Bin"]);
+        assert_eq!(r.missing, ["Storage Bin"]);
+    }
+
+    #[test]
+    fn grid_editor_picks_each_row_of_a_repeated_title() {
+        let mut f = FakeGrid::new(&["Plant"], &["Storage Bin", "Material", "Storage Bin"]);
+        let r = pick_columns_grid(&mut f, &v(&["Storage Bin", "Storage Bin"]), 100).unwrap();
+        assert!(r.is_complete());
+        assert_eq!(r.moved, ["Storage Bin", "Storage Bin"]);
+        assert_eq!(f.left, ["Storage Bin", "Storage Bin"]);
+        assert_eq!(f.right, ["Material", "Plant"]);
+        // listed once: only one of the two rows moves
+        let mut f = FakeGrid::new(&[], &["Storage Bin", "Material", "Storage Bin"]);
+        let r = pick_columns_grid(&mut f, &v(&["Storage Bin"]), 100).unwrap();
+        assert_eq!(r.moved, ["Storage Bin"]);
+        assert_eq!(f.right, ["Material", "Storage Bin"]);
+        // listed twice but SAP has one: the repeat is missing
+        let mut f = FakeGrid::new(&[], &["Storage Bin", "Material"]);
+        let r = pick_columns_grid(&mut f, &v(&["Storage Bin", "Storage Bin"]), 100).unwrap();
+        assert_eq!(r.missing, ["Storage Bin"]);
     }
 
     #[test]

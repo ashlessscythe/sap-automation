@@ -15,6 +15,7 @@
 //! unverified.
 #![allow(dead_code)]
 
+use super::inb_tsp_runner::InbTspSteps;
 use super::inv_runner::{InvSteps, MiscSteps};
 use super::k2xx_runner::K2xxSteps;
 use super::nc_tsp_runner::NcTspSteps;
@@ -29,7 +30,7 @@ use crate::utils::sap_export_utils::{export_file_name, ExportTarget};
 use crate::vl06o::VL06OParams;
 use crate::vt11::VT11Params;
 use crate::zmdesnr::ZMDESNRParams;
-use crate::zmdesnr_activity::{ActivityRadial, ZmdesnrActivityParams};
+use crate::zmdesnr_activity::{ActivityRadial, LayoutChoice, ZmdesnrActivityParams};
 use crate::zmdetpc::ZMDETPCParams;
 use crate::zvt11::ZVT11ClosedParams;
 use anyhow::{anyhow, Context, Result};
@@ -389,8 +390,30 @@ pub fn nc_tsp_params(
     let mut p = ZmdesnrActivityParams::new(ActivityRadial::Report, start, end);
     p.date_format = cfg.date_format.clone();
     p.variant = Some(variant.to_string());
-    p.layout_columns = layout_columns.to_vec();
+    p.layout = LayoutChoice::OnTheFly(layout_columns.to_vec());
     p.pre_export_back = true;
+    p.export_target = Some(target);
+    p.ignore_display_error = cfg.ignore_display_error;
+    p
+}
+
+/// `inb_tsp`: ZMDESNR user-activity INFORMATION list (radial Information: `radP_USER`, `S_DATE`) for
+/// the whole run date range in one SAP run, the variant and the layout choice (columns on the fly,
+/// never saved, or a saved layout by name). No Back after execute (macro row 83:
+/// `pre_export_back` false).
+pub fn inb_tsp_params(
+    cfg: &MustgoSapConfig,
+    date: &RunDate,
+    variant: &str,
+    layout: &LayoutChoice,
+    target: ExportTarget,
+) -> ZmdesnrActivityParams {
+    let (start, end) = date.as_range();
+    let mut p = ZmdesnrActivityParams::new(ActivityRadial::Information, start, end);
+    p.date_format = cfg.date_format.clone();
+    p.variant = Some(variant.to_string());
+    p.layout = layout.clone();
+    p.pre_export_back = false;
     p.export_target = Some(target);
     p.ignore_display_error = cfg.ignore_display_error;
     p
@@ -663,6 +686,23 @@ impl NcTspSteps for RealSapSteps<'_> {
     }
 }
 
+impl InbTspSteps for RealSapSteps<'_> {
+    fn user_activity_information(
+        &mut self,
+        date: &RunDate,
+        variant: &str,
+        layout: &LayoutChoice,
+    ) -> Result<StepOutput> {
+        let (target, _) = self.target("ZMDESNR");
+        let params = inb_tsp_params(&self.cfg, date, variant, layout, target);
+        let outcome = crate::zmdesnr_activity::run_activity_export_outcome(self.session, &params)
+            .map_err(|e| {
+            anyhow!("zmdesnr (user activity information): SAP step failed: {e}")
+        })?;
+        finish_step(&self.cfg, "inb_tsp", outcome)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -772,9 +812,36 @@ mod tests {
         assert_eq!(p.radial, ActivityRadial::Report);
         assert_eq!((p.date_from, p.date_to), (d(11, 24), d(11, 30)));
         assert_eq!(p.variant.as_deref(), Some("V1"));
-        assert_eq!(p.layout_columns, cols);
+        assert_eq!(p.layout, LayoutChoice::OnTheFly(cols));
         assert!(p.pre_export_back && p.export_target.is_some());
         assert_eq!(p.date_format.as_deref(), Some("yyyy-mm-dd"));
+    }
+
+    #[test]
+    fn inb_tsp_params_mapping() {
+        let cfg = MustgoSapConfig {
+            date_format: Some("yyyy-mm-dd".into()),
+            ..MustgoSapConfig::default()
+        };
+        let t = export_target(&cfg, "ZMDESNR", now());
+        let cols = s(&["LM Serial", "", "Status"]);
+        let run = RunDate {
+            date1: d(11, 24),
+            date2: Some(d(11, 30)),
+        };
+        let choice = LayoutChoice::OnTheFly(cols.clone());
+        let p = inb_tsp_params(&cfg, &run, "V1", &choice, t);
+        assert_eq!(p.radial, ActivityRadial::Information);
+        assert_eq!((p.date_from, p.date_to), (d(11, 24), d(11, 30)));
+        assert_eq!(p.variant.as_deref(), Some("V1"));
+        assert_eq!(p.layout, choice);
+        assert!(!p.pre_export_back && p.export_target.is_some());
+        assert_eq!(p.date_format.as_deref(), Some("yyyy-mm-dd"));
+        // a saved layout is passed through by name
+        let t = export_target(&cfg, "ZMDESNR", now());
+        let saved = LayoutChoice::Saved("U_ACT".into());
+        let p = inb_tsp_params(&cfg, &run, "V1", &saved, t);
+        assert_eq!(p.layout, saved);
     }
 
     #[test]

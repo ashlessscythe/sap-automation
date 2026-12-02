@@ -1096,6 +1096,24 @@ mod rname_tests {
     }
 
     #[test]
+    fn inb_tsp_accepts_single_range_week_and_loop() {
+        for date in ["2026-12-01", "2026-11-24..2026-11-30", "WK48/2026"] {
+            let arg = format!("--run-date={date}");
+            let o = ov(&["--rname=inb_tsp", &arg]).unwrap();
+            assert_eq!(o.rname.as_deref(), Some("inb_tsp"));
+        }
+        let o = ov(&[
+            "--rname=inb_tsp",
+            "--run-date=WK48/2026",
+            "--loop",
+            "--merge",
+        ])
+        .unwrap();
+        assert!(o.iterate_loop && o.merge);
+        assert!(crate::abc::dispatch::check_report("inb_tsp").is_ok());
+    }
+
+    #[test]
     fn loop_and_merge_flags() {
         let o = ov(&["--rname=xdock", "--run-date=WK45/2026", "--loop"]).unwrap();
         assert!(o.iterate_loop && !o.merge);

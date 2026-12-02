@@ -3,9 +3,10 @@
 //! Port of the `zmdesnr` branch of `run_tcode_w_variant` for `nc_*`, `inb*`, `out_*`, `redtag`,
 //! `knock-offs` (`sequence_.bas` ~3427-3462). Config-agnostic: everything arrives through
 //! [`ZmdesnrActivityParams`]; no `SapConfig`, no CLI overrides, no clock. The export target is
-//! built by the caller. The layout is NOT chosen by name: this tab does not support saving
-//! layouts (owner decision D-2), so `layout_columns` are applied on the fly through
-//! `layout_create::apply_columns` (the column picker, confirmed, never saved).
+//! built by the caller. The layout is a [`LayoutChoice`]: by default (nc_tsp, owner decision D-2)
+//! the columns are applied on the fly through `layout_create::apply_columns` (the column picker,
+//! confirmed, never saved); `LayoutChoice::Saved(name)` (inb_tsp `layout = "name"`) selects a
+//! layout that already exists in SAP by name, like the macro (`{"layout":"u_activity"}`).
 //!
 //! NOT run against SAP by the author. Every id below comes from the VBA only.
 //!
@@ -20,6 +21,19 @@
 //! * what one Back (VKey 3, `pre_export_back`) leaves on screen in the report radial and that the
 //!   column picker (`btn[32]` / menu fallback of the ZMDESNR profile) opens from there,
 //! * that the on-the-fly column pick is applied to the displayed list at export time,
+//! * Information radial (inb_tsp, macro row 83; ids checked against `sequence_.bas` 3443-3449):
+//!   `radP_USER` + `ctxtS_DATE-LOW/HIGH` take a whole range in ONE run; `pre_export_back` is
+//!   false (NO Back), so the column picker must open directly from the Information list screen
+//!   (the 14-title `u_activity` layout incl. one blank title for the customer column and `Storage Bin`
+//!   twice: SAP's picker holds two columns with that title, check that BOTH rows exist with the same
+//!   `SELTEXT` and which export header each gets: `StorageBin` is used, `Bin` is dropped), and the
+//!   export must contain the columns `LM Serial` ... `Time Stamp` (export header names; the layout picker uses the long titles `LM Serial Number` ... `Time Stamp`),
+//! * `LayoutChoice::Saved` (inb_tsp `layout = "..."`): after execute, `btn[33]` opens the layout
+//!   chooser on the Information list and `check_select_layout` (the same path as the other
+//!   ZMDESNR flows: `zmdesnr::apply_layout`, chooser menu `menu[4]/menu[0]/menu[1]`) picks the
+//!   name; check that the chooser really opens on this tab-7 list, that a name SAP does not know
+//!   is an error here (never an export with the wrong columns) and that
+//!   `--create-missing-layout` + `[layouts.ZMDESNR.<name>]` creates it,
 //! * the local file export menu `menu[0]/menu[3]/menu[2]` and the export file name.
 #![allow(dead_code)]
 
@@ -51,6 +65,34 @@ pub enum ActivityRadial {
     Information,
 }
 
+/// How the column set of the displayed list is chosen before the export.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LayoutChoice {
+    /// Column titles applied to the displayed list WITHOUT saving a layout (a `""` entry is the
+    /// column with a blank title); an empty list leaves the list as it is.
+    OnTheFly(Vec<String>),
+    /// A layout that already exists in SAP, selected by name (never built or saved here, except
+    /// by the project's opt-in `--create-missing-layout`).
+    Saved(String),
+}
+
+impl Default for LayoutChoice {
+    fn default() -> Self {
+        LayoutChoice::OnTheFly(Vec::new())
+    }
+}
+
+impl LayoutChoice {
+    /// Short text for logs and summaries.
+    pub fn describe(&self) -> String {
+        match self {
+            LayoutChoice::OnTheFly(c) if c.is_empty() => "list as it is".to_string(),
+            LayoutChoice::OnTheFly(c) => format!("on the fly, {} columns, not saved", c.len()),
+            LayoutChoice::Saved(n) => format!("saved layout '{}'", n.trim()),
+        }
+    }
+}
+
 /// Parameters of the tab-7 step.
 #[derive(Debug, Clone)]
 pub struct ZmdesnrActivityParams {
@@ -61,8 +103,8 @@ pub struct ZmdesnrActivityParams {
     /// Config-style date format typed into SAP (`mm/dd/yyyy`, ...); `None` = `mm/dd/yyyy`.
     pub date_format: Option<String>,
     pub variant: Option<String>,
-    /// Columns applied to the displayed list WITHOUT saving a layout; empty = leave as is.
-    pub layout_columns: Vec<String>,
+    /// Columns on the fly (never saved) or a saved layout by name; default = leave as is.
+    pub layout: LayoutChoice,
     /// One Back (VKey 3) after execute, before the column step (the macro does this for nc_*).
     pub pre_export_back: bool,
     /// Required: this step only runs headless.
@@ -78,7 +120,7 @@ impl ZmdesnrActivityParams {
             date_to,
             date_format: None,
             variant: None,
-            layout_columns: Vec::new(),
+            layout: LayoutChoice::default(),
             pre_export_back: false,
             export_target: None,
             ignore_display_error: false,
@@ -137,7 +179,54 @@ pub fn validate(params: &ZmdesnrActivityParams) -> std::result::Result<(), Strin
     if params.export_target.is_none() {
         return Err("no export target (this step only runs headless)".to_string());
     }
+    if let LayoutChoice::Saved(n) = &params.layout {
+        if n.trim().is_empty() {
+            return Err("saved layout name is blank".to_string());
+        }
+    }
     Ok(())
+}
+
+/// What happens between execute and export (pure, decided from the params only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PostExecutePlan {
+    /// One Back (VKey 3) first (`pre_export_back`; inb_tsp / macro row 83 sets it to false).
+    pub back: bool,
+    /// Apply the on-the-fly columns (never saved). A blank title `""` is a real column.
+    pub apply_columns: bool,
+    /// Select this saved layout by name (mutually exclusive with `apply_columns`).
+    pub select_saved: Option<String>,
+}
+
+pub fn post_execute_plan(params: &ZmdesnrActivityParams) -> PostExecutePlan {
+    let (apply_columns, select_saved) = match &params.layout {
+        LayoutChoice::OnTheFly(c) => (!c.is_empty(), None),
+        LayoutChoice::Saved(n) => (false, Some(n.trim().to_string()).filter(|n| !n.is_empty())),
+    };
+    PostExecutePlan {
+        back: params.pre_export_back,
+        apply_columns,
+        select_saved,
+    }
+}
+
+/// Select the saved layout `name` on the displayed list: layout button, then the chooser of the
+/// other ZMDESNR flows. Strict (unlike `zmdesnr::apply_layout`): a name SAP does not know
+/// (`Params.err`) is an error, never an export with another column set.
+fn select_saved_layout(session: &GuiSession, name: &str) -> std::result::Result<(), String> {
+    if let Ok(btn) = session.find_by_id("wnd[0]/tbar[1]/btn[33]".to_string()) {
+        if let Some(button) = btn.downcast::<GuiButton>() {
+            button.press().map_err(|e| e.to_string())?;
+        }
+    }
+    match crate::utils::select_layout_utils::check_select_layout(session, "ZMDESNR", name, None) {
+        Ok(p) if p.err.trim().is_empty() => Ok(()),
+        Ok(p) => Err(p.err),
+        Err(e) => {
+            let _ = crate::utils::sap_wnd_utils::close_popups(session, None, None);
+            Err(e.to_string())
+        }
+    }
 }
 
 fn fail(msg: &str) -> Result<ExportOutcome> {
@@ -223,7 +312,7 @@ pub fn run_activity_export_outcome(
         return Ok(outcome);
     }
 
-    if params.pre_export_back {
+    if post_execute_plan(params).back {
         if let Some(w) = session
             .find_by_id("wnd[0]".to_string())
             .ok()
@@ -233,14 +322,21 @@ pub fn run_activity_export_outcome(
         }
     }
 
-    // Columns on the fly, never saved (D-2). A missing column is an error: never export with an
-    // unexpected column set.
-    if !params.layout_columns.is_empty() {
-        if let Err(e) =
-            crate::utils::layout_create::apply_columns(session, "ZMDESNR", &params.layout_columns)
-        {
-            return fail(&format!("columns could not be applied: {e}"));
+    // Columns on the fly, never saved (D-2), or a saved layout by name. A missing column or
+    // layout is an error: never export with an unexpected column set.
+    let plan = post_execute_plan(params);
+    if plan.apply_columns {
+        if let LayoutChoice::OnTheFly(cols) = &params.layout {
+            if let Err(e) = crate::utils::layout_create::apply_columns(session, "ZMDESNR", cols) {
+                return fail(&format!("columns could not be applied: {e}"));
+            }
         }
+    }
+    if let Some(name) = &plan.select_saved {
+        if let Err(e) = select_saved_layout(session, name) {
+            return fail(&format!("layout '{name}' could not be selected: {e}"));
+        }
+        println!("ZMDESNR activity: saved layout '{name}' selected");
     }
 
     export_to_target(session, "ZMDESNR", LOCAL_FILE_MENUS, target)
@@ -303,6 +399,88 @@ mod tests {
         assert_eq!(date_fields(&a), ("2026-11-30".into(), "2026-12-02".into()));
         a.date_to = d(2026, 11, 1);
         assert_eq!(date_fields(&a), ("2026-11-30".into(), "2026-11-30".into()));
+    }
+
+    #[test]
+    fn information_single_day_uses_the_same_date_twice() {
+        let a =
+            ZmdesnrActivityParams::new(ActivityRadial::Information, d(2026, 12, 1), d(2026, 12, 1));
+        let s = selection_steps(&a);
+        assert_eq!(
+            s[1],
+            FieldStep::SetText(field_id("ctxtS_DATE-LOW"), "12/01/2026".into())
+        );
+        assert_eq!(
+            s[2],
+            FieldStep::SetText(field_id("ctxtS_DATE-HIGH"), "12/01/2026".into())
+        );
+    }
+
+    #[test]
+    fn back_only_when_asked_and_blank_title_layout_is_applied() {
+        let mut a = p(ActivityRadial::Information);
+        // default: no Back, no columns
+        assert_eq!(
+            post_execute_plan(&a),
+            PostExecutePlan {
+                back: false,
+                apply_columns: false,
+                select_saved: None
+            }
+        );
+        let cols: Vec<String> = vec!["LM Serial".into(), "".into(), "Time Stamp".into()];
+        a.layout = LayoutChoice::OnTheFly(cols.clone());
+        assert!(post_execute_plan(&a).apply_columns);
+        assert!(post_execute_plan(&a).select_saved.is_none());
+        assert!(!post_execute_plan(&a).back);
+        // the blank title survives normalisation (it is a real, blank-titled column)
+        let n = crate::utils::layout_store::normalize_columns(&cols);
+        assert_eq!(n, vec!["LM Serial", "", "Time Stamp"]);
+        a.pre_export_back = true;
+        assert!(post_execute_plan(&a).back);
+    }
+
+    #[test]
+    fn saved_layout_is_selected_by_name_and_builds_no_columns() {
+        let mut a = p(ActivityRadial::Information);
+        a.layout = LayoutChoice::Saved("  MY_LAYOUT ".into());
+        assert_eq!(
+            post_execute_plan(&a),
+            PostExecutePlan {
+                back: false,
+                apply_columns: false,
+                select_saved: Some("MY_LAYOUT".into())
+            }
+        );
+        // a blank name selects nothing in the plan and is rejected by validate
+        a.layout = LayoutChoice::Saved("   ".into());
+        assert_eq!(post_execute_plan(&a).select_saved, None);
+        a.export_target = Some(ExportTarget {
+            export_type: 1,
+            dir: "C:\\out".into(),
+            file_name: "x.txt".into(),
+        });
+        assert!(validate(&a).unwrap_err().contains("blank"));
+        a.layout = LayoutChoice::Saved("X".into());
+        assert!(validate(&a).is_ok());
+    }
+
+    #[test]
+    fn layout_choice_defaults_to_on_the_fly_and_describes_itself() {
+        assert_eq!(LayoutChoice::default(), LayoutChoice::OnTheFly(vec![]));
+        assert_eq!(
+            p(ActivityRadial::Report).layout,
+            LayoutChoice::OnTheFly(vec![])
+        );
+        assert_eq!(LayoutChoice::default().describe(), "list as it is");
+        assert_eq!(
+            LayoutChoice::OnTheFly(vec!["A".into(), "".into()]).describe(),
+            "on the fly, 2 columns, not saved"
+        );
+        assert_eq!(
+            LayoutChoice::Saved(" L1 ".into()).describe(),
+            "saved layout 'L1'"
+        );
     }
 
     #[test]

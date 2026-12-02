@@ -73,6 +73,13 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
             Measure::CountNonBlank("lm_serial_number"),
         ),
         "nc_tsp" => s("main", "plant", Measure::CountNonBlank("storage_bin")),
+        // The per-day `pivot` of inb_tsp is already wide; the weekly one is computed from the
+        // merged `filtered` rows (no `export_date`, so the ISO `run_date` rows are used).
+        "inb_tsp" => s(
+            "filtered",
+            "plant",
+            Measure::CountNonBlank("lm_serial_number"),
+        ),
         _ => None,
     }
 }

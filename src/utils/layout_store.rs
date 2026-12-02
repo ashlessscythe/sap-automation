@@ -10,9 +10,12 @@
 //! view = "item"   # optional, VL06O only: "item" or "header" (the two views have different columns)
 //! ```
 //!
-//! Column order is the order of the layout, so it is preserved. Duplicates (case-insensitive)
-//! are dropped keeping the first. An empty entry `""` is kept: it stands for a column whose
-//! title is blank in the SAP column list (grid-style editor only), one such column per entry.
+//! Column order is the order of the layout, so it is preserved. A title written more
+//! than once is kept as many times: each repeat asks for one MORE column with that title (SAP can
+//! list two columns with the same title, e.g. two `Storage Bin`; a repeat SAP cannot serve is
+//! reported as not found, never skipped silently). An empty entry `""` is kept: it stands for a
+//! column whose title is blank in the SAP column list (grid-style editor only), one such column
+//! per entry.
 #![allow(dead_code)]
 
 use std::fmt;
@@ -51,7 +54,7 @@ pub struct LayoutSpec {
     pub tcode: String,
     /// Layout name as written in the section key.
     pub name: String,
-    /// Column titles in layout order (validated: non-empty list, no duplicates; `""` = a
+    /// Column titles in layout order (validated: non-empty list; repeated titles = repeated columns; `""` = a
     /// column with a blank title).
     pub columns: Vec<String>,
     /// Description saved with the layout (defaults to the name).
@@ -103,18 +106,11 @@ impl fmt::Display for LookupError {
 
 impl std::error::Error for LookupError {}
 
-/// Trim and drop case-insensitive duplicates (first wins), keep the order. Blank entries are
-/// kept as `""` and never count as duplicates: each one asks for one blank-titled column.
+/// Trim and keep the order. Nothing is dropped: a title listed twice asks for two columns with
+/// that title (SAP lists e.g. two `Storage Bin` columns), and each blank entry `""` asks for one
+/// blank-titled column.
 pub fn normalize_columns<S: AsRef<str>>(raw: &[S]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for c in raw {
-        let c = c.as_ref().trim();
-        if !c.is_empty() && out.iter().any(|e| e.eq_ignore_ascii_case(c)) {
-            continue;
-        }
-        out.push(c.to_string());
-    }
-    out
+    raw.iter().map(|c| c.as_ref().trim().to_string()).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -341,10 +337,16 @@ description = "x"
     fn parses_and_validates_columns() {
         let s = store();
         let one = s.get("VT11", "EXAMPLE_ONE").unwrap();
-        // case-insensitive duplicate dropped, order kept, the blank entry kept (blank title)
+        // trimmed, order kept, the repeated title kept (a second column), the blank entry kept
         assert_eq!(
             one.columns,
-            ["Shipment Number", "Delivery", "", "Planned shipment end"]
+            [
+                "Shipment Number",
+                "Delivery",
+                "",
+                "delivery",
+                "Planned shipment end"
+            ]
         );
         assert_eq!(one.description, "Example one");
         // description defaults to the name
@@ -405,8 +407,13 @@ description = "x"
 
     #[test]
     fn normalize_keeps_order() {
-        assert_eq!(normalize_columns(&["b", "a", "B"]), ["b", "a"]);
-        // a blank entry is a column with a blank title: kept, and not a duplicate of another
+        // a repeated title asks for one more column with that title
+        assert_eq!(normalize_columns(&["b", "a", "B"]), ["b", "a", "B"]);
+        assert_eq!(
+            normalize_columns(&["Storage Bin", "x", " Storage Bin "]),
+            ["Storage Bin", "x", "Storage Bin"]
+        );
+        // a blank entry is a column with a blank title: kept
         assert_eq!(normalize_columns(&["b", " ", "a", ""]), ["b", "", "a", ""]);
     }
 
@@ -446,7 +453,13 @@ description = "x"
         assert_eq!(before, after, "layouts changed by a save:\n{written}");
         assert_eq!(
             after.get("VT11", "EXAMPLE_ONE").unwrap().columns,
-            ["Shipment Number", "Delivery", "", "Planned shipment end"]
+            [
+                "Shipment Number",
+                "Delivery",
+                "",
+                "delivery",
+                "Planned shipment end"
+            ]
         );
         assert_eq!(
             global_create_missing_layout(reloaded.raw_config.as_ref()),

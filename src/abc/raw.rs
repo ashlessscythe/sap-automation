@@ -375,6 +375,18 @@ pub const ZVT11_ALIASES: &[(&str, &str)] = &[
 /// ZMDESNR user-activity report (`nc_tsp`, layout `nc_mp`): the list titles already sanitise to the
 /// canonical names (`Serial #` -> `serial_`, `Created on` -> `created_on`, ...).
 pub const NC_TSP_ALIASES: &[(&str, &str)] = &[];
+/// ZMDESNR user-activity information (`inb_tsp`, layout `u_activity`, 14 columns of which `Bin` is dropped, see `resolve_inb_tsp_bin`): short list
+/// titles -> canonical names of the macro sheet `in`. The blank eighth title becomes `customer`
+/// (the generic blank-header fill); `Created By`, `Created On`, `Time` and `Time Stamp` already
+/// sanitise to the canonical names.
+pub const INB_TSP_ALIASES: &[(&str, &str)] = &[
+    ("lm_serial", "lm_serial_number"),
+    ("parent_no", "parent_serial_number"),
+    ("plnt", "plant"),
+    ("whn", "warehouse_number"),
+    ("sloc", "storage_location"),
+    ("storagebin", "storage_bin"),
+];
 pub const LT23_ALIASES: &[(&str, &str)] = &[
     ("to_number", "transfer_order_number"),
     ("created_on", "creation_date"),
@@ -386,7 +398,7 @@ pub const LT23_ALIASES: &[(&str, &str)] = &[
 ];
 
 /// Load + rename in one go. `tcode` is `vt11`, `vt11_inv` (INV list layout), `vl06o`, `zmdesnr`,
-/// `lt23`, `zmdetpc`, `zvt11` or `nc_tsp`.
+/// `lt23`, `zmdetpc`, `zvt11`, `nc_tsp` or `inb_tsp`.
 pub fn load_export_canonical(
     tcode: &str,
     name: &str,
@@ -402,14 +414,51 @@ pub fn load_export_canonical(
         "zmdetpc" => ZMDETPC_ALIASES,
         "zvt11" => ZVT11_ALIASES,
         "nc_tsp" => NC_TSP_ALIASES,
+        "inb_tsp" => INB_TSP_ALIASES,
         other => return Err(anyhow!("no header aliases known for tcode '{other}'")),
     };
     let mut t = load_export(name, bytes, opts)?;
+    if tcode == "inb_tsp" {
+        resolve_inb_tsp_bin(&mut t)?;
+    }
     rename_headers(&mut t, aliases);
     if tcode == "nc_tsp" {
         drop_list_marker_column(&mut t);
     }
     Ok(t)
+}
+
+/// SAP's column list has TWO columns titled `Storage Bin`; the `u_activity` layout picks both.
+/// In the export the correct one is headed `StorageBin` and the other one `Bin` (or, if SAP ever
+/// writes it so, `Storage Bin`). Deterministic rule: `StorageBin` is the bin; the other column is
+/// dropped from the table (the canonical 13 columns stay). An export with `Bin` but no
+/// `StorageBin` is an error (the layout picked the wrong column), never silently accepted.
+fn resolve_inb_tsp_bin(t: &mut Table) -> Result<()> {
+    let pos = |t: &Table, h: &str| t.headers.iter().position(|x| x == h);
+    let Some(good) = pos(t, "storagebin") else {
+        if pos(t, "bin").is_some() {
+            return Err(anyhow!(
+                "inb_tsp export has 'Bin' but no 'StorageBin': the layout picked the wrong Storage Bin column (list \"Storage Bin\" twice in [layouts.ZMDESNR.u_activity])"
+            ));
+        }
+        return Ok(());
+    };
+    // the other bin-like columns (highest index first so the removals do not shift each other)
+    let mut extra: Vec<usize> = ["bin", "storage_bin"]
+        .iter()
+        .filter_map(|h| pos(t, h))
+        .filter(|i| *i != good)
+        .collect();
+    extra.sort_unstable_by(|a, b| b.cmp(a));
+    for c in extra {
+        t.headers.remove(c);
+        for r in &mut t.rows {
+            if c < r.len() {
+                r.remove(c);
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The `nc_tsp` list has two blank-header border columns; the totals row (`*`) puts its marker

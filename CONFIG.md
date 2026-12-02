@@ -281,6 +281,36 @@ excluded_containers = ["KC*"]    # default: only KC*
 columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
 ```
 
+### ABC Headless Section (`[abc.inb_tsp]`)
+
+Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.inb_tsp]` > `[global]` > default). Used only by `--rname=inb_tsp`
+(and the ABC Headless > inb_tsp menu entry). `variant` is the ZMDESNR variant of the user-activity report (tab 7, information radial);
+`exclude_plants` are plant codes removed from the result (case-insensitive); `ignore_bins` are bin **prefixes** (case-insensitive) that are never
+de-duplicated (this replaces the substring match of the old `inb_rs.exe`); `storage_locations` are the storage locations kept (only this list, there is
+no bin-prefix fallback); `dedup_seconds` is the window for the same `created_on` / `created_by` / `storage_bin`; `drop_nonblank_parent` keeps only
+rows with a blank parent serial. The column list comes from `[layouts.ZMDESNR.u_activity]` (14 titles: the 8th is `""` for the blank-titled
+customer column, and `"Storage Bin"` is listed TWICE because SAP offers two columns with that title; only the one exported as `StorageBin` is used, the
+other (`Bin`) is dropped, and an export with `Bin` but no `StorageBin` is an error): applied on the fly, **never saved**, required unless `layout` is set.
+`layout = "NAME"` (optional) selects a layout that already exists in SAP by name instead (after execute: layout button, then the same chooser as the other
+ZMDESNR flows); the column list is then not built and `[layouts.ZMDESNR.u_activity]` is not needed (a blank value counts as not set, a non-string value is an
+error). A name SAP does not know is an error, never an export with other columns (the opt-in `--create-missing-layout` / `create_missing_layout` can create it
+from a `[layouts.ZMDESNR.<name>]` section). There is no CLI flag for it. The export columns must still be the 14 of the list (export headers `LM Serial` ... `Time Stamp`).
+Not run against live SAP yet.
+
+```toml
+[abc.inb_tsp]
+variant = "ZMDESNR_INB_TSP_VARIANT"
+# layout = "SAVED_LAYOUT"         # optional: saved SAP layout by name (then no [layouts.ZMDESNR.u_activity] needed)
+exclude_plants = ["PL90"]         # default: none
+ignore_bins = ["XA-", "XB-"]      # prefixes, default: none
+storage_locations = [4, 11]
+dedup_seconds = 60
+drop_nonblank_parent = true
+
+[layouts.ZMDESNR.u_activity]
+columns = ["LM Serial Number", "Status", "Parent serial number", "Plant", "Warehouse Number", "Storage Location", "Delivery", "", "Created By", "Created On", "Time", "Storage Bin", "Storage Bin", "Time Stamp"]
+```
+
 ### Layouts Section (`[layouts.<TCODE>.<NAME>]`)
 
 Column lists of ALV layouts that the program can create and save in SAP (status: run live by the owner (2026-11-16) on VL06O (list-style editor, item view), ZVT11 and ZMDESNR (grid-style editor, including auto-create inside a `--rname` run); VT11, LT23, LX03/LX02, the 149 report and the VL06O header view have not been run live yet). One sub-table per tcode and layout name:
@@ -293,8 +323,9 @@ description = "optional, defaults to the layout name"
 
 - `TCODE`: `VT11`, `VL06O`, `LT23`, `LX03`, `LX02` (list-style editor) or `ZMDESNR`, `ZVT11`, `Y_DN3_47000149` (grid-style editor); any other
   tcode is an error. Tcode and layout name are matched case-insensitively.
-- `columns` (required): the column titles as SAP shows them, in layout order (the order is the order of the layout). Duplicates
-  (case-insensitive, first wins) are dropped; an empty list is an error. An empty entry `""` stands for a column whose title is blank
+- `columns` (required): the column titles as SAP shows them, in layout order (the order is the order of the layout). A title listed
+  twice asks for two columns with that title (SAP can list two, e.g. `Storage Bin`; the second one is an error "not found" if SAP has only one);
+  an empty list is an error. An empty entry `""` stands for a column whose title is blank
   in SAP's column list (for example the customer column of ZMDESNR): put `""` at the position where that column belongs, one `""` per
   blank-titled column. Grid-style editor only (`ZMDESNR`, `ZVT11`, `Y_DN3_47000149`); with several blank-titled columns they are taken
   in the order SAP lists them. A column that SAP does not offer is an error and

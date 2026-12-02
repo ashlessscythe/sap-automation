@@ -51,6 +51,14 @@
 //! warehouse = "E01"                  # warehouse number of the kept rows
 //! excluded_containers = ["KC*"]      # container patterns (* and ?) dropped by the first filter
 //!
+//! [abc.inb_tsp]                      # layout = "SAVED" selects a saved SAP layout by name; without it needs [layouts.ZMDESNR.u_activity] (column titles, "" = blank title, "Storage Bin" twice = both SAP columns; built on the fly, never saved)
+//! variant = "ZMDESNR_INB_TSP_VARIANT"
+//! exclude_plants = ["PL90"]          # plants dropped entirely (case-insensitive)
+//! ignore_bins = ["XA-", "XB-"]       # bin PREFIXES that are never deduplicated
+//! storage_locations = [4, 11]        # kept storage locations
+//! dedup_seconds = 60
+//! drop_nonblank_parent = true        # keep only rows with a blank parent serial
+//!
 //! [abc.misc]                         # vt11_variant = "VT11_MISC_VARIANT", vt11_layout, vl06o_layout = "VL06O_INV_LAYOUT"
 //! ship_point_marker = "PLACEHOLDER_SP"  # shipping points containing this text are replaced by the ship-to "(...)"
 //!
@@ -71,6 +79,8 @@
 #![allow(dead_code)]
 
 use super::adapters::{MustgoSapConfig, RealSapSteps};
+use super::inb_tsp::InbTspRules;
+use super::inb_tsp_runner::{run_inb_tsp, InbTspSelection, InbTspSummary};
 use super::inv_runner::{run_misc, run_toyota, run_xdock, InvSelection, InvSummary};
 use super::k2xx_runner::{run_k2xx, K2xxSelection, K2xxSummary};
 use super::nc_tsp::NcTspRules;
@@ -537,6 +547,123 @@ pub fn nc_tsp_summary_lines(name: &str, date: &RunDate, s: &NcTspSummary) -> Vec
     v
 }
 
+/// Name of the on-the-fly ZMDESNR layout of `inb_tsp` (`[layouts.ZMDESNR.u_activity]`; the macro's
+/// layout name, never saved to SAP).
+pub const INB_TSP_LAYOUT: &str = "u_activity";
+
+/// Effective settings of an `inb_tsp` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedInbTsp {
+    /// Export/session settings shared with `mustgo` (its VT11/ZMDESNR/LT23 names are unused).
+    pub cfg: MustgoSapConfig,
+    pub sel: InbTspSelection,
+    /// Root of the outputs (`<reports_dir>\ABC\<today>\inb_tsp\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// Positive integers of a TOML array (`storage_locations = [4, 11]`); `None` when absent, empty
+/// or not an array. Non-integer / negative entries are skipped.
+fn u32_list(section: &Option<toml::Value>, key: &str) -> Option<Vec<u32>> {
+    let v: Vec<u32> = section
+        .as_ref()?
+        .get(key)?
+        .as_array()?
+        .iter()
+        .filter_map(|x| x.as_integer())
+        .filter_map(|n| u32::try_from(n).ok())
+        .collect();
+    (!v.is_empty()).then_some(v)
+}
+
+/// The layout choice of `inb_tsp`: `layout = "NAME"` in `[abc.inb_tsp]` selects the saved SAP
+/// layout NAME (blank = not set; a non-string value is an error) and then needs no `[layouts.*]`
+/// section; without it the columns come from `[layouts.ZMDESNR.u_activity]` and are applied on
+/// the fly (a missing or invalid section, an empty column list or a list of blank titles only is
+/// an error; one `""` entry is the column with a blank title, the customer column).
+fn inb_tsp_layout_choice(
+    section: &Option<toml::Value>,
+    layouts: &crate::utils::layout_store::LayoutStore,
+) -> Result<crate::zmdesnr_activity::LayoutChoice> {
+    use crate::zmdesnr_activity::LayoutChoice;
+    if let Some(v) = section.as_ref().and_then(|t| t.get("layout")) {
+        let name = v.as_str().ok_or_else(|| {
+            anyhow!("[abc.inb_tsp] layout must be a string (the saved SAP layout name)")
+        })?;
+        if !name.trim().is_empty() {
+            return Ok(LayoutChoice::Saved(name.trim().to_string()));
+        }
+    }
+    let spec = layouts
+        .lookup("ZMDESNR", INB_TSP_LAYOUT)
+        .map_err(|e| anyhow!("inb_tsp needs the on-the-fly layout (or `layout = \"NAME\"` in [abc.inb_tsp] for a saved one): {e}"))?;
+    if spec.columns.iter().all(|c| c.trim().is_empty()) {
+        return Err(anyhow!(
+            "[layouts.ZMDESNR.{INB_TSP_LAYOUT}] has no columns (inb_tsp needs the column list)"
+        ));
+    }
+    Ok(LayoutChoice::OnTheFly(spec.columns.clone()))
+}
+
+/// CLI > `[abc.inb_tsp]` > `[global]` > defaults (there is no CLI layout flag for `--rname`
+/// runs). Layout: see [`inb_tsp_layout_choice`].
+pub fn resolve_inb_tsp(
+    input: &ResolveInput,
+    layouts: &crate::utils::layout_store::LayoutStore,
+) -> Result<ResolvedInbTsp> {
+    let base = resolve_mustgo(input);
+    let layout = inb_tsp_layout_choice(&input.section, layouts)?;
+    let d = InbTspSelection::default();
+    let sel = InbTspSelection {
+        variant: s(&input.section, "variant").unwrap_or(d.variant),
+        layout,
+        rules: InbTspRules {
+            exclude_plants: str_list(&input.section, "exclude_plants")
+                .unwrap_or(d.rules.exclude_plants),
+            storage_locations: u32_list(&input.section, "storage_locations")
+                .unwrap_or(d.rules.storage_locations),
+            ignore_bins: str_list(&input.section, "ignore_bins").unwrap_or(d.rules.ignore_bins),
+            dedup_seconds: int(&input.section, "dedup_seconds")
+                .filter(|n| *n >= 0)
+                .unwrap_or(d.rules.dedup_seconds),
+            drop_nonblank_parent: b(&input.section, "drop_nonblank_parent")
+                .unwrap_or(d.rules.drop_nonblank_parent),
+        },
+    };
+    Ok(ResolvedInbTsp {
+        cfg: base.cfg,
+        sel,
+        reports_dir: base.reports_dir,
+    })
+}
+
+/// Resolve `inb_tsp` from the CLI overrides and `config.toml` (`[abc.inb_tsp]`, `[layouts.*]`).
+pub fn resolve_inb_tsp_from_environment() -> Result<ResolvedInbTsp> {
+    resolve_inb_tsp(
+        &environment_input("inb_tsp"),
+        &crate::utils::layout_store::LayoutStore::load(),
+    )
+}
+
+/// Printable summary lines of a finished `inb_tsp` run.
+pub fn inb_tsp_summary_lines(name: &str, date: &RunDate, s: &InbTspSummary) -> Vec<String> {
+    let (a, z) = date.as_range();
+    let range = if a == z {
+        a.to_string()
+    } else {
+        format!("{a}..{z}")
+    };
+    let mut v = vec![
+        format!("{name} finished (date {range})"),
+        format!(
+            "  rows: export {}, orig {}, filtered {}, pivot {} ({} plants)",
+            s.raw_rows, s.orig_rows, s.filtered_rows, s.pivot_rows, s.plants
+        ),
+        format!("  layout: {}", s.layout),
+    ];
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
 /// Resolve from the CLI overrides and `config.toml` (caller layer: this reads the config).
 pub fn resolve_from_environment() -> ResolvedMustgo {
     resolve_mustgo(&environment_input("mustgo"))
@@ -593,7 +720,7 @@ pub fn reports_dir_for(name: &str) -> PathBuf {
 /// Names of the reports that have a runner.
 pub fn runnable_reports() -> &'static [&'static str] {
     &[
-        "mustgo", "xdock", "toyota", "misc", "k2xx", "relabel", "repack", "nc_tsp",
+        "mustgo", "xdock", "toyota", "misc", "k2xx", "relabel", "repack", "nc_tsp", "inb_tsp",
     ]
 }
 
@@ -787,6 +914,16 @@ pub fn run_report_on(
             run_nc_tsp(&mut steps, date, &resolved.sel, &out)
                 .map(|s| (nc_tsp_summary_lines(name, date, &s), s.outputs))
         }),
+        "inb_tsp" => resolve_inb_tsp_from_environment().and_then(|resolved| {
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_inb_tsp(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (inb_tsp_summary_lines(name, date, &s), s.outputs))
+        }),
         other => Err(anyhow!("no runner for '{other}'")),
     };
     match result {
@@ -814,6 +951,7 @@ fn announce(name: &str, date: &RunDate, export_dir: &str, out: &OutputSpec) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::zmdesnr_activity::LayoutChoice;
 
     fn section(t: &str) -> Option<toml::Value> {
         Some(toml::from_str::<toml::Value>(t).unwrap())
@@ -1048,6 +1186,178 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(e.contains("blank column title"), "{e}");
+    }
+
+    fn inb_layouts(columns: &str) -> crate::utils::layout_store::LayoutStore {
+        crate::utils::layout_store::LayoutStore::from_toml_str(&format!(
+            "[layouts.ZMDESNR.u_activity]\ncolumns = {columns}\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn inb_tsp_layout_keeps_a_repeated_title_as_two_columns() {
+        // SAP lists two columns titled `Storage Bin`; the layout asks for both
+        let l = inb_layouts("[\"LM Serial\", \"Storage Bin\", \"\", \"Storage Bin\"]");
+        let r = resolve_inb_tsp(&ResolveInput::default(), &l).unwrap();
+        assert_eq!(
+            r.sel.layout,
+            LayoutChoice::OnTheFly(vec![
+                "LM Serial".into(),
+                "Storage Bin".into(),
+                "".into(),
+                "Storage Bin".into()
+            ])
+        );
+    }
+
+    #[test]
+    fn inb_tsp_defaults_precedence_and_summary() {
+        let l = inb_layouts("[\"LM Serial\", \"\", \"Status\"]");
+        let r = resolve_inb_tsp(&ResolveInput::default(), &l).unwrap();
+        assert_eq!(r.sel.variant, "ZMDESNR_INB_TSP_VARIANT");
+        // the blank title is kept (the customer column of the export)
+        assert_eq!(
+            r.sel.layout,
+            LayoutChoice::OnTheFly(vec!["LM Serial".into(), "".into(), "Status".into()])
+        );
+        assert_eq!(r.sel.rules, InbTspRules::default());
+        assert_eq!(r.sel.rules.storage_locations, [4, 11]);
+        assert_eq!(r.reports_dir, PathBuf::from("reports"));
+        let r = resolve_inb_tsp(
+            &ResolveInput {
+                cli_reports_dir: Some("C:/cli".into()),
+                section: section(
+                    "variant = \"V9\"\nexclude_plants = [\"PL90\"]\nignore_bins = [\"XA-\", \"XB-\"]\nstorage_locations = [7, 8]\ndedup_seconds = 30\ndrop_nonblank_parent = false\n",
+                ),
+                ..ResolveInput::default()
+            },
+            &l,
+        )
+        .unwrap();
+        assert_eq!(r.sel.variant, "V9");
+        assert_eq!(r.sel.rules.exclude_plants, ["PL90"]);
+        assert_eq!(r.sel.rules.ignore_bins, ["XA-", "XB-"]);
+        assert_eq!(r.sel.rules.storage_locations, [7, 8]);
+        assert_eq!(r.sel.rules.dedup_seconds, 30);
+        assert!(!r.sel.rules.drop_nonblank_parent);
+        assert_eq!(r.reports_dir, PathBuf::from("C:/cli"));
+        // wrong types / empty lists / a negative number keep the defaults
+        let r = resolve_inb_tsp(
+            &ResolveInput {
+                section: section(
+                    "exclude_plants = []\nstorage_locations = [-1]\ndedup_seconds = -5\ndrop_nonblank_parent = \"x\"\n",
+                ),
+                ..ResolveInput::default()
+            },
+            &l,
+        )
+        .unwrap();
+        assert_eq!(r.sel.rules, InbTspRules::default());
+        assert_eq!(check_report("INB_TSP").unwrap(), "inb_tsp");
+
+        let day = |d: u32| chrono::NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+        let sum = InbTspSummary {
+            outputs: vec![PathBuf::from("i.tsv")],
+            raw_rows: 10,
+            orig_rows: 10,
+            filtered_rows: 4,
+            pivot_rows: 2,
+            plants: 3,
+            layout: "saved layout 'U_ACT'".into(),
+        };
+        let one = inb_tsp_summary_lines("inb_tsp", &RunDate::single(day(30)), &sum);
+        assert!(one
+            .iter()
+            .any(|l| l.contains("layout: saved layout 'U_ACT'")));
+        assert!(one[0].contains("2026-11-30") && !one[0].contains(".."));
+        assert!(one[1].contains("export 10") && one[1].contains("filtered 4"));
+        assert!(one.last().unwrap().contains("i.tsv"));
+        let range = RunDate {
+            date1: day(24),
+            date2: Some(day(30)),
+        };
+        assert!(
+            inb_tsp_summary_lines("inb_tsp", &range, &sum)[0].contains("2026-11-24..2026-11-30")
+        );
+    }
+
+    #[test]
+    fn inb_tsp_saved_layout_needs_no_layouts_section() {
+        let none = crate::utils::layout_store::LayoutStore::default();
+        let input = |t: &str| ResolveInput {
+            section: section(t),
+            ..ResolveInput::default()
+        };
+        // `layout = "NAME"` selects the saved layout; no [layouts.*] section needed
+        let r = resolve_inb_tsp(
+            &input(
+                "layout = \"  U_ACT \"
+variant = \"V1\"
+",
+            ),
+            &none,
+        )
+        .unwrap();
+        assert_eq!(r.sel.layout, LayoutChoice::Saved("U_ACT".into()));
+        assert_eq!(r.sel.variant, "V1");
+        // the saved name wins over an existing [layouts] section
+        let l = inb_layouts("[\"LM Serial\"]");
+        let r = resolve_inb_tsp(
+            &input(
+                "layout = \"U_ACT\"
+",
+            ),
+            &l,
+        )
+        .unwrap();
+        assert_eq!(r.sel.layout, LayoutChoice::Saved("U_ACT".into()));
+        // blank = not set: back to the on-the-fly columns (and its errors)
+        let r = resolve_inb_tsp(
+            &input(
+                "layout = \"  \"
+",
+            ),
+            &l,
+        )
+        .unwrap();
+        assert_eq!(
+            r.sel.layout,
+            LayoutChoice::OnTheFly(vec!["LM Serial".into()])
+        );
+        let e = resolve_inb_tsp(
+            &input(
+                "layout = \"\"
+",
+            ),
+            &none,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("u_activity") && e.contains("layout ="), "{e}");
+        // a non-string value is an error, not a silent fallback
+        let e = resolve_inb_tsp(
+            &input(
+                "layout = 5
+",
+            ),
+            &l,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(e.contains("layout must be a string"), "{e}");
+    }
+
+    #[test]
+    fn inb_tsp_layout_problems_are_clear_errors() {
+        let input = ResolveInput::default();
+        let none = crate::utils::layout_store::LayoutStore::default();
+        let e = resolve_inb_tsp(&input, &none).unwrap_err().to_string();
+        assert!(e.contains("[layouts.ZMDESNR.u_activity]"), "{e}");
+        let e = resolve_inb_tsp(&input, &inb_layouts("[]"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("u_activity"), "{e}");
     }
 
     #[test]

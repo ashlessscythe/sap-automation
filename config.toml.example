@@ -198,6 +198,23 @@ excluded_containers = ["KC*"]       # container patterns (* and ?) dropped by th
 [layouts.ZMDESNR.nc_mp]
 columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
 
+[abc.inb_tsp]                       # ZMDESNR user-activity INFORMATION (tab 7); needs [layouts.ZMDESNR.u_activity] below unless `layout` is set
+variant = "ZMDESNR_INB_TSP_VARIANT"
+# layout = "SAVED_LAYOUT"           # optional: select a layout that ALREADY EXISTS in SAP by name (the macro's way) instead of building the
+#                                   # columns on the fly; then [layouts.ZMDESNR.u_activity] is not needed. Absent or blank = on the fly.
+#                                   # A name SAP does not know is an error (unless --create-missing-layout + [layouts.ZMDESNR.<name>] exist).
+exclude_plants = ["PL90"]           # plants dropped entirely (case-insensitive)
+ignore_bins = ["XA-", "XB-"]        # bins STARTING with one of these are never de-duplicated (case-insensitive prefix)
+storage_locations = [4, 11]         # only rows of these storage locations are kept
+dedup_seconds = 60                  # same created_on + created_by + storage_bin within this window = one row
+drop_nonblank_parent = true         # drop child rows (non-blank parent serial number)
+
+# Column titles of the on-the-fly layout of inb_tsp (applied to the list, never saved in SAP); "" = the blank-titled customer column.
+# SAP's column list has TWO columns titled "Storage Bin" (only one exports as `StorageBin`, the other as `Bin`): list the title TWICE
+# so both are picked; the loader then uses `StorageBin` and drops `Bin` (an export with `Bin` only is an error).
+[layouts.ZMDESNR.u_activity]
+columns = ["LM Serial Number", "Status", "Parent serial number", "Plant", "Warehouse Number", "Storage Location", "Delivery", "", "Created By", "Created On", "Time", "Storage Bin", "Storage Bin", "Time Stamp"]
+
 [abc.manual_to]                     # `--tcode lt03`: shipments -> VL06O -> ZMDESNR by material -> LT03 per delivery
 vl06o_variant = "MANUAL_TO_VL06O_VARIANT"
 vl06o_layout = "MANUAL_TO_VL06O_LAYOUT"

@@ -55,6 +55,10 @@ pub enum Step {
     FilterNcTsp,
     /// nc_tsp decision 9: drop the first row of every storage bin (table `main`) + pivot.
     RemoveFirstPerBin,
+    /// ZMDESNR user-activity INFORMATION list (tab 7, `radP_USER`) for the whole run date (inb_tsp).
+    ZmdesnrUserActivityInfo,
+    /// inb_tsp: parent / plant / storage location filters, sort + dedup (`orig`, `filtered`) + pivot.
+    FilterInbTsp,
     /// Write output tables.
     Save,
 }
@@ -192,7 +196,24 @@ pub const NC_TSP: ReportDef = ReportDef {
     output_tables: &["orig", "tsp", "main", "pivot"],
 };
 
-const REPORTS: &[ReportDef] = &[MUSTGO, XDOCK, TOYOTA, MISC, K2XX, RELABEL, REPACK, NC_TSP];
+/// `inb_tsp` (spec 5.9): ZMDESNR user-activity INFORMATION list (tab 7, `radP_USER`) for the run
+/// date or the whole range in one SAP run -> `orig` (the export) -> `filtered` (the native port of
+/// the external `inb_rs` tool: parent / plant / storage location filters, dedup) -> wide pivot
+/// created_on x plant. No prerequisites.
+pub const INB_TSP: ReportDef = ReportDef {
+    name: "inb_tsp",
+    folder: "ABC",
+    steps: &[
+        Step::ZmdesnrUserActivityInfo,
+        Step::FilterInbTsp,
+        Step::Save,
+    ],
+    output_tables: &["orig", "filtered", "pivot"],
+};
+
+const REPORTS: &[ReportDef] = &[
+    MUSTGO, XDOCK, TOYOTA, MISC, K2XX, RELABEL, REPACK, NC_TSP, INB_TSP,
+];
 
 /// Case-insensitive lookup by rName.
 pub fn find_report(name: &str) -> Option<&'static ReportDef> {
@@ -412,6 +433,26 @@ mod tests {
 
     fn d(y: i32, m: u32, day: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, day).unwrap()
+    }
+
+    #[test]
+    fn inb_tsp_output_path_and_chain() {
+        let def = find_report("INB_TSP").expect("registered");
+        assert_eq!(def.folder, "ABC");
+        assert_eq!(chain("inb_tsp"), ["inb_tsp"]);
+        assert_eq!(tables("inb_tsp"), ["orig", "filtered", "pivot"]);
+        let run = RunDate::single(d(2026, 12, 1));
+        let p = output_path(Path::new("R"), def, d(2026, 12, 2), &run, "filtered");
+        let expect: PathBuf = [
+            "R",
+            "ABC",
+            "2026-12-02",
+            "inb_tsp",
+            "12-01-2026_INB_TSP_FILTERED.tsv",
+        ]
+        .iter()
+        .collect();
+        assert_eq!(p, expect);
     }
 
     #[test]

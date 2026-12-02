@@ -262,6 +262,25 @@ history_warehouse = "WH01"       # keep History rows of this warehouse number (a
 defaults are neutral placeholders (`VT11_XDOCK_VARIANT`, `PL55`, ...), so a run without the matching keys will fail in SAP or
 treat no row as special. `config.toml.example` lists every key; keep your real values in the git-ignored `config.toml`.
 
+### ABC Headless Section (`[abc.nc_tsp]`)
+
+Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.nc_tsp]` > `[global]` > default). Used only by `--rname=nc_tsp`
+(and the ABC Headless > nc_tsp menu entry). `variant` is the ZMDESNR variant of the user-activity report (tab 7), `status` and `warehouse` are
+the required status and warehouse number of the kept rows, `excluded_containers` are container patterns (`*` and `?`, case-insensitive) that the
+first filter drops. The ZMDESNR column list comes from `[layouts.ZMDESNR.nc_mp]` (below): it is applied to the displayed list on the fly and
+**never saved**; the section is required, an empty column list or a blank title is an error. Not run against live SAP yet.
+
+```toml
+[abc.nc_tsp]
+variant = "ZMDESNR_NC_TSP_VARIANT"
+status = "TSP"
+warehouse = "E01"
+excluded_containers = ["KC*"]    # default: only KC*
+
+[layouts.ZMDESNR.nc_mp]
+columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
+```
+
 ### Layouts Section (`[layouts.<TCODE>.<NAME>]`)
 
 Column lists of ALV layouts that the program can create and save in SAP (status: run live by the owner (2026-11-16) on VL06O (list-style editor, item view), ZVT11 and ZMDESNR (grid-style editor, including auto-create inside a `--rname` run); VT11, LT23, LX03/LX02, the 149 report and the VL06O header view have not been run live yet). One sub-table per tcode and layout name:

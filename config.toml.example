@@ -188,6 +188,16 @@ alias_plant = "AL55"
 alias_customers = ["ALIAS_A*", "ALIAS_B*", "ALIAS_C*"]
 history_warehouse = "WH01"          # History rows of this warehouse number (status UNP) are kept
 
+[abc.nc_tsp]                        # ZMDESNR user-activity report (tab 7); needs [layouts.ZMDESNR.nc_mp] below
+variant = "ZMDESNR_NC_TSP_VARIANT"
+status = "TSP"                      # kept rows have this status
+warehouse = "E01"                   # ... and this warehouse number
+excluded_containers = ["KC*"]       # container patterns (* and ?) dropped by the first filter
+
+# Column titles of the on-the-fly layout of nc_tsp (applied to the list, never saved in SAP)
+[layouts.ZMDESNR.nc_mp]
+columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
+
 [abc.manual_to]                     # `--tcode lt03`: shipments -> VL06O -> ZMDESNR by material -> LT03 per delivery
 vl06o_variant = "MANUAL_TO_VL06O_VARIANT"
 vl06o_layout = "MANUAL_TO_VL06O_LAYOUT"

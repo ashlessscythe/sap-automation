@@ -17,6 +17,7 @@
 
 use super::inv_runner::{InvSteps, MiscSteps};
 use super::k2xx_runner::K2xxSteps;
+use super::nc_tsp_runner::NcTspSteps;
 use super::raw::RawOptions;
 use super::relabel_runner::RelabelSteps;
 use super::repack_runner::RepackSteps;
@@ -28,6 +29,7 @@ use crate::utils::sap_export_utils::{export_file_name, ExportTarget};
 use crate::vl06o::VL06OParams;
 use crate::vt11::VT11Params;
 use crate::zmdesnr::ZMDESNRParams;
+use crate::zmdesnr_activity::{ActivityRadial, ZmdesnrActivityParams};
 use crate::zmdetpc::ZMDETPCParams;
 use crate::zvt11::ZVT11ClosedParams;
 use anyhow::{anyhow, Context, Result};
@@ -373,6 +375,27 @@ pub fn zvt11_closed_params(
     }
 }
 
+/// `nc_tsp`: ZMDESNR user-activity report (radial Report) for the whole run date range in one SAP
+/// run (owner decision D-1), the variant, the on-the-fly layout columns (never saved) and one Back
+/// after execute (the macro does this for `nc_*`).
+pub fn nc_tsp_params(
+    cfg: &MustgoSapConfig,
+    date: &RunDate,
+    variant: &str,
+    layout_columns: &[String],
+    target: ExportTarget,
+) -> ZmdesnrActivityParams {
+    let (start, end) = date.as_range();
+    let mut p = ZmdesnrActivityParams::new(ActivityRadial::Report, start, end);
+    p.date_format = cfg.date_format.clone();
+    p.variant = Some(variant.to_string());
+    p.layout_columns = layout_columns.to_vec();
+    p.pre_export_back = true;
+    p.export_target = Some(target);
+    p.ignore_display_error = cfg.ignore_display_error;
+    p
+}
+
 /// Map an export outcome to a step output (via [`outcome_to_output`]) and, when configured,
 /// delete the export file after it loaded successfully. A file that failed to load stays.
 pub fn finish_step(
@@ -625,6 +648,21 @@ impl RepackSteps for RealSapSteps<'_> {
     }
 }
 
+impl NcTspSteps for RealSapSteps<'_> {
+    fn user_activity_report(
+        &mut self,
+        date: &RunDate,
+        variant: &str,
+        layout_columns: &[String],
+    ) -> Result<StepOutput> {
+        let (target, _) = self.target("ZMDESNR");
+        let params = nc_tsp_params(&self.cfg, date, variant, layout_columns, target);
+        let outcome = crate::zmdesnr_activity::run_activity_export_outcome(self.session, &params)
+            .map_err(|e| anyhow!("zmdesnr (user activity): SAP step failed: {e}"))?;
+        finish_step(&self.cfg, "nc_tsp", outcome)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -716,6 +754,27 @@ mod tests {
         assert_eq!(q.delivery_numbers, s(&["8"]));
         assert_eq!(q.transfer_numbers, s(&["T1", "T2"]));
         assert_eq!(q.layout_row, p.layout_row);
+    }
+
+    #[test]
+    fn nc_tsp_params_mapping() {
+        let cfg = MustgoSapConfig {
+            date_format: Some("yyyy-mm-dd".into()),
+            ..MustgoSapConfig::default()
+        };
+        let t = export_target(&cfg, "ZMDESNR", now());
+        let cols = s(&["Serial #", "Pallet"]);
+        let run = RunDate {
+            date1: d(11, 24),
+            date2: Some(d(11, 30)),
+        };
+        let p = nc_tsp_params(&cfg, &run, "V1", &cols, t);
+        assert_eq!(p.radial, ActivityRadial::Report);
+        assert_eq!((p.date_from, p.date_to), (d(11, 24), d(11, 30)));
+        assert_eq!(p.variant.as_deref(), Some("V1"));
+        assert_eq!(p.layout_columns, cols);
+        assert!(p.pre_export_back && p.export_target.is_some());
+        assert_eq!(p.date_format.as_deref(), Some("yyyy-mm-dd"));
     }
 
     #[test]

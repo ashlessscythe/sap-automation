@@ -372,6 +372,9 @@ pub const ZVT11_ALIASES: &[(&str, &str)] = &[
     ("plnt", "plant"),
     ("shipment_e", "shipment_end_date"),
 ];
+/// ZMDESNR user-activity report (`nc_tsp`, layout `nc_mp`): the list titles already sanitise to the
+/// canonical names (`Serial #` -> `serial_`, `Created on` -> `created_on`, ...).
+pub const NC_TSP_ALIASES: &[(&str, &str)] = &[];
 pub const LT23_ALIASES: &[(&str, &str)] = &[
     ("to_number", "transfer_order_number"),
     ("created_on", "creation_date"),
@@ -383,7 +386,7 @@ pub const LT23_ALIASES: &[(&str, &str)] = &[
 ];
 
 /// Load + rename in one go. `tcode` is `vt11`, `vt11_inv` (INV list layout), `vl06o`, `zmdesnr`,
-/// `lt23`, `zmdetpc` or `zvt11`.
+/// `lt23`, `zmdetpc`, `zvt11` or `nc_tsp`.
 pub fn load_export_canonical(
     tcode: &str,
     name: &str,
@@ -398,11 +401,32 @@ pub fn load_export_canonical(
         "lt23" => LT23_ALIASES,
         "zmdetpc" => ZMDETPC_ALIASES,
         "zvt11" => ZVT11_ALIASES,
+        "nc_tsp" => NC_TSP_ALIASES,
         other => return Err(anyhow!("no header aliases known for tcode '{other}'")),
     };
     let mut t = load_export(name, bytes, opts)?;
     rename_headers(&mut t, aliases);
+    if tcode == "nc_tsp" {
+        drop_list_marker_column(&mut t);
+    }
     Ok(t)
+}
+
+/// The `nc_tsp` list has two blank-header border columns; the totals row (`*`) puts its marker
+/// into the second one, so the generic loader keeps it as `customer`. The layout has a real
+/// `customer_name` column, so a blank-header `customer` column is that marker and is dropped.
+fn drop_list_marker_column(t: &mut Table) {
+    if !t.headers.iter().any(|h| h == "customer_name") {
+        return;
+    }
+    if let Some(c) = t.headers.iter().position(|h| h == "customer") {
+        t.headers.remove(c);
+        for r in &mut t.rows {
+            if c < r.len() {
+                r.remove(c);
+            }
+        }
+    }
 }
 
 /// Normalise a single already-extracted cell the way the loader does (exposed for callers that

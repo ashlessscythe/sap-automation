@@ -65,6 +65,7 @@ mod y_149_module;
 mod y_149_rcv;
 mod y_149_rcv_module;
 mod zmdesnr;
+mod zmdesnr_activity;
 mod zmdesnr_module;
 mod zmdetpc;
 mod zvt11;

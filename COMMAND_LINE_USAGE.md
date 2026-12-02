@@ -226,7 +226,7 @@ Combinations of `--with-prereqs` for a single run (`--rname=repack --run-date=<d
 
 `--rname` and `--run-date` require each other. Allowed with them: `--skip-sap-check`, `--keep-awake`, `--reports-dir`,
 `--date-format`, `--timezone`, `--ignore-display-error`, `--date-range-buffer`, `--use-clipboard`, `--output-format`, `--loop`, `--merge`, `--no-sap`, `--skip-existing`, `--with-prereqs`, `--output-date`, `--multi-conn`, `--conn-count`. Defaults for variants, layouts, warehouse and clean-up come from the
-optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` section (see [CONFIG.md](CONFIG.md)); there are no per-tcode flags for a report.
+optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` section (see [CONFIG.md](CONFIG.md)); there are no per-tcode flags for a report.
 
 ```bash
 ./sap_automation.exe --rname=mustgo --run-date=2026-11-05
@@ -238,6 +238,7 @@ optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.
 ./sap_automation.exe --rname=k2xx --run-date=2026-11-05
 ./sap_automation.exe --rname=relabel --run-date=2026-11-05                     # after k2xx for the same date, same day
 ./sap_automation.exe --rname=repack --run-date=2026-11-05                      # after k2xx and relabel for the same date, same day
+./sap_automation.exe --rname=nc_tsp --run-date=2026-11-30                      # one SAP run; a range or WKnn is ONE SAP run too (without --loop)
 ./sap_automation.exe --rname=toyota --run-date=WK45                          # ZMDETPC 2026-10-29..2026-11-10
 ./sap_automation.exe --rname=toyota --run-date=WK45 --date-range-buffer=0    # ZMDETPC 2026-11-01..2026-11-07
 ./sap_automation.exe --rname=xdock --run-date=2026-11-05 --output-format=xlsx   # TSV files + one workbook
@@ -309,6 +310,15 @@ non-PL55 pallet rows with status `PAL` (R3), with every row of container `KC*` o
 not container `KC*` (R4) -> `export_date` -> pivot (count of `lm_serial_number`) by customer and plant. Nothing is sorted (the macro does not either).
 It has been verified offline against the owner's real exports and the macro output (280 rows); it has not run against live SAP yet.
 
+`nc_tsp` has no prerequisites and takes a single date, a range (`A..B`) or a week (`WKnn`); without `--loop` a range goes to SAP in **one** run
+(ZMDESNR tab 7 "user activity" report, `Created on` from the first to the last day). Flow: variant `ZMDESNR_NC_TSP_VARIANT` (key `variant`) and the 16
+column titles of `[layouts.ZMDESNR.nc_mp]` applied on the fly (never saved; a missing or blank-titled section is an error before SAP is touched) ->
+`orig` (status `TSP`, warehouse number `E01`, containers not matching `excluded_containers`, default `KC*`) -> `tsp` (no parent serial, pallet not 1) ->
+`main` (stable, case-insensitive sort by `storage_bin`, the first row of every distinct bin removed) -> `pivot` in long form (`created_on`, `plant`,
+`count` of `serial_`; one row per date and plant). An export without data rows stops the run with `NO DATA`; an empty `tsp` / `main` after
+filtering is valid (header-only files). With `--loop --merge` the merged workbook holds `orig`, `tsp`, `main`, `pivot` (days concatenated, `run_date`
+first) and the computed `weekly_pivot` (count of `storage_bin` of `main` by plant). Not run against live SAP yet.
+
 **Exit codes:** `0` success; non-zero for every failure. The message tells them apart:
 `NO DATA at step '<step>': <reason>` (SAP returned nothing, or a stage had nothing left, e.g. no TPDC shipments or no delivery
 with two or more TOs) or `ERROR: <details>` (SAP step failed, missing column, unreadable export, ...). Invalid flags exit
@@ -335,6 +345,8 @@ non-zero before SAP is touched (clap errors exit with 2).
 * Outputs `repack`: `<reports_dir>\K2XX\<today yyyy-mm-dd>\repack\<date>_REPACK_SNR_REPACK.tsv` (the columns of the ZMDESNR export, then
   `export_date`), `..._REPACK_SN.tsv` (the by-deliveries export as loaded; no temporary `AL55` marks and no extra row), `..._PIVOT.tsv` (`customer`,
   one column per plant, `Grand Total`; count of `lm_serial_number`; `(blank)` last).
+* Outputs `nc_tsp`: `<reports_dir>\ABC\<today yyyy-mm-dd>\nc_tsp\<date>_NC_TSP_ORIG.tsv`, `..._TSP.tsv`, `..._MAIN.tsv`, `..._PIVOT.tsv`
+  (`created_on`, `plant`, `count`; long form, blank plant `(blank)` last). `<date>` is `MM-DD-YYYY` or `WK_<n>` for a range.
 * Temporary SAP exports (text with tabs, forced): `<reports_dir>\<TCODE>\<yyyymmddhhmmss>_<TCODE>.txt`; deleted after a
   successful load unless `[abc.<report>] delete_exports = false`. A file that failed to load is kept.
 

@@ -45,6 +45,12 @@
 //! delete_exports = true
 //! ignore_display_error = true
 //!
+//! [abc.nc_tsp]                       # needs [layouts.ZMDESNR.nc_mp] (column titles, built on the fly, never saved)
+//! variant = "ZMDESNR_NC_TSP_VARIANT"
+//! status = "TSP"                     # rows with this status are kept
+//! warehouse = "E01"                  # warehouse number of the kept rows
+//! excluded_containers = ["KC*"]      # container patterns (* and ?) dropped by the first filter
+//!
 //! [abc.misc]                         # vt11_variant = "VT11_MISC_VARIANT", vt11_layout, vl06o_layout = "VL06O_INV_LAYOUT"
 //! ship_point_marker = "PLACEHOLDER_SP"  # shipping points containing this text are replaced by the ship-to "(...)"
 //!
@@ -67,6 +73,8 @@
 use super::adapters::{MustgoSapConfig, RealSapSteps};
 use super::inv_runner::{run_misc, run_toyota, run_xdock, InvSelection, InvSummary};
 use super::k2xx_runner::{run_k2xx, K2xxSelection, K2xxSummary};
+use super::nc_tsp::NcTspRules;
+use super::nc_tsp_runner::{run_nc_tsp, NcTspSelection, NcTspSummary};
 use super::raw::RawOptions;
 use super::registry;
 use super::relabel::{FourLabelRule, RelabelRules};
@@ -448,6 +456,87 @@ pub fn repack_summary_lines(name: &str, s: &RepackSummary) -> Vec<String> {
     v
 }
 
+/// Name of the on-the-fly ZMDESNR layout of `nc_tsp` (`[layouts.ZMDESNR.nc_mp]`; the macro's
+/// layout name, never saved to SAP).
+pub const NC_TSP_LAYOUT: &str = "nc_mp";
+
+/// Effective settings of an `nc_tsp` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedNcTsp {
+    /// Export/session settings shared with `mustgo` (its VT11/ZMDESNR/LT23 names are unused).
+    pub cfg: MustgoSapConfig,
+    pub sel: NcTspSelection,
+    /// Root of the outputs (`<reports_dir>\ABC\<today>\nc_tsp\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// CLI > `[abc.nc_tsp]` > `[global]` > defaults. The layout columns come from
+/// `[layouts.ZMDESNR.nc_mp]`; a missing or invalid section, an empty column list or a blank-titled
+/// column is an error (the layout is rebuilt on the fly and cannot contain a blank title).
+pub fn resolve_nc_tsp(
+    input: &ResolveInput,
+    layouts: &crate::utils::layout_store::LayoutStore,
+) -> Result<ResolvedNcTsp> {
+    let base = resolve_mustgo(input);
+    let spec = layouts
+        .lookup("ZMDESNR", NC_TSP_LAYOUT)
+        .map_err(|e| anyhow!("nc_tsp needs the on-the-fly layout: {e}"))?;
+    if spec.columns.is_empty() {
+        return Err(anyhow!(
+            "[layouts.ZMDESNR.{NC_TSP_LAYOUT}] has no columns (nc_tsp needs the column list)"
+        ));
+    }
+    if spec.columns.iter().any(|c| c.trim().is_empty()) {
+        return Err(anyhow!(
+            "[layouts.ZMDESNR.{NC_TSP_LAYOUT}] contains a blank column title (not supported by nc_tsp)"
+        ));
+    }
+    let d = NcTspSelection::default();
+    let sel = NcTspSelection {
+        variant: s(&input.section, "variant").unwrap_or(d.variant),
+        layout_columns: spec.columns.clone(),
+        rules: NcTspRules {
+            status: s(&input.section, "status").unwrap_or(d.rules.status),
+            warehouse: s(&input.section, "warehouse").unwrap_or(d.rules.warehouse),
+            excluded_containers: str_list(&input.section, "excluded_containers")
+                .unwrap_or(d.rules.excluded_containers),
+            pallet_excluded: d.rules.pallet_excluded,
+        },
+    };
+    Ok(ResolvedNcTsp {
+        cfg: base.cfg,
+        sel,
+        reports_dir: base.reports_dir,
+    })
+}
+
+/// Resolve `nc_tsp` from the CLI overrides and `config.toml` (`[abc.nc_tsp]`, `[layouts.*]`).
+pub fn resolve_nc_tsp_from_environment() -> Result<ResolvedNcTsp> {
+    resolve_nc_tsp(
+        &environment_input("nc_tsp"),
+        &crate::utils::layout_store::LayoutStore::load(),
+    )
+}
+
+/// Printable summary lines of a finished `nc_tsp` run.
+pub fn nc_tsp_summary_lines(name: &str, date: &RunDate, s: &NcTspSummary) -> Vec<String> {
+    let (a, z) = date.as_range();
+    let range = if a == z {
+        a.to_string()
+    } else {
+        format!("{a}..{z}")
+    };
+    let mut v = vec![
+        format!("{name} finished (date {range})"),
+        format!(
+            "  rows: export {}, orig {}, tsp {}, main {}, pivot {} ({} plants)",
+            s.raw_rows, s.orig_rows, s.tsp_rows, s.main_rows, s.pivot_rows, s.plants
+        ),
+    ];
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
 /// Resolve from the CLI overrides and `config.toml` (caller layer: this reads the config).
 pub fn resolve_from_environment() -> ResolvedMustgo {
     resolve_mustgo(&environment_input("mustgo"))
@@ -504,7 +593,7 @@ pub fn reports_dir_for(name: &str) -> PathBuf {
 /// Names of the reports that have a runner.
 pub fn runnable_reports() -> &'static [&'static str] {
     &[
-        "mustgo", "xdock", "toyota", "misc", "k2xx", "relabel", "repack",
+        "mustgo", "xdock", "toyota", "misc", "k2xx", "relabel", "repack", "nc_tsp",
     ]
 }
 
@@ -688,6 +777,16 @@ pub fn run_report_on(
             run_repack(&mut steps, date, &resolved.sel, &out)
                 .map(|s| (repack_summary_lines(name, &s), s.outputs))
         }
+        "nc_tsp" => resolve_nc_tsp_from_environment().and_then(|resolved| {
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_nc_tsp(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (nc_tsp_summary_lines(name, date, &s), s.outputs))
+        }),
         other => Err(anyhow!("no runner for '{other}'")),
     };
     match result {
@@ -865,6 +964,90 @@ mod tests {
             resolve_xdock(&ResolveInput::default()).sel.vt11_variant,
             "VT11_XDOCK_VARIANT"
         );
+    }
+
+    fn nc_layouts(columns: &str) -> crate::utils::layout_store::LayoutStore {
+        crate::utils::layout_store::LayoutStore::from_toml_str(&format!(
+            "[layouts.ZMDESNR.nc_mp]\ncolumns = {columns}\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn nc_tsp_defaults_precedence_and_summary() {
+        let l = nc_layouts("[\"Serial #\", \"Pallet\"]");
+        let r = resolve_nc_tsp(&ResolveInput::default(), &l).unwrap();
+        assert_eq!(r.sel.variant, "ZMDESNR_NC_TSP_VARIANT");
+        assert_eq!(r.sel.layout_columns, ["Serial #", "Pallet"]);
+        assert_eq!(r.sel.rules, NcTspRules::default());
+        assert_eq!(r.sel.rules.excluded_containers, ["KC*"]);
+        assert_eq!(r.reports_dir, PathBuf::from("reports"));
+        let r = resolve_nc_tsp(
+            &ResolveInput {
+                cli_reports_dir: Some("C:/cli".into()),
+                global_reports_dir: Some("C:/global".into()),
+                cli_date_format: Some("mm/dd/yyyy".into()),
+                section: section(
+                    "variant = \"V9\"\nstatus = \"ABC\"\nwarehouse = \"W2\"\nexcluded_containers = [\"X*\", \"Y?\"]\n",
+                ),
+                ..ResolveInput::default()
+            },
+            &l,
+        )
+        .unwrap();
+        assert_eq!(r.sel.variant, "V9");
+        assert_eq!(r.sel.rules.status, "ABC");
+        assert_eq!(r.sel.rules.warehouse, "W2");
+        assert_eq!(r.sel.rules.excluded_containers, ["X*", "Y?"]);
+        assert_eq!(r.reports_dir, PathBuf::from("C:/cli"));
+        assert_eq!(r.cfg.date_format.as_deref(), Some("mm/dd/yyyy"));
+        // a wrong type or an empty list keeps the default
+        let r = resolve_nc_tsp(
+            &ResolveInput {
+                section: section("excluded_containers = []\nstatus = 5\n"),
+                ..ResolveInput::default()
+            },
+            &l,
+        )
+        .unwrap();
+        assert_eq!(r.sel.rules, NcTspRules::default());
+        assert_eq!(check_report("NC_TSP").unwrap(), "nc_tsp");
+
+        let day = |d: u32| chrono::NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+        let sum = NcTspSummary {
+            outputs: vec![PathBuf::from("n.tsv")],
+            raw_rows: 10,
+            orig_rows: 8,
+            tsp_rows: 4,
+            main_rows: 3,
+            pivot_rows: 2,
+            plants: 2,
+        };
+        let one = nc_tsp_summary_lines("nc_tsp", &RunDate::single(day(30)), &sum);
+        assert!(one[0].contains("2026-11-30") && !one[0].contains(".."));
+        assert!(one[1].contains("export 10") && one[1].contains("main 3"));
+        assert!(one.last().unwrap().contains("n.tsv"));
+        let range = RunDate {
+            date1: day(24),
+            date2: Some(day(30)),
+        };
+        assert!(nc_tsp_summary_lines("nc_tsp", &range, &sum)[0].contains("2026-11-24..2026-11-30"));
+    }
+
+    #[test]
+    fn nc_tsp_layout_problems_are_clear_errors() {
+        let input = ResolveInput::default();
+        let none = crate::utils::layout_store::LayoutStore::default();
+        let e = resolve_nc_tsp(&input, &none).unwrap_err().to_string();
+        assert!(e.contains("[layouts.ZMDESNR.nc_mp]"), "{e}");
+        let e = resolve_nc_tsp(&input, &nc_layouts("[]"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("nc_mp"), "{e}");
+        let e = resolve_nc_tsp(&input, &nc_layouts("[\"Serial #\", \"\"]"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("blank column title"), "{e}");
     }
 
     #[test]

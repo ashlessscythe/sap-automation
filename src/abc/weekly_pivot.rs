@@ -72,6 +72,7 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
             "plant",
             Measure::CountNonBlank("lm_serial_number"),
         ),
+        "nc_tsp" => s("main", "plant", Measure::CountNonBlank("storage_bin")),
         _ => None,
     }
 }

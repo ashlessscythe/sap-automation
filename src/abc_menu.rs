@@ -1,7 +1,7 @@
 //! "ABC Headless" submenu: entry point for the reports used by the headless ABC runner
 //! (see `docs/private/abc_headless_plan.md`). Entries for steps without a standalone run (ZMDETPC,
 //! LT23) are shown but only print a notice. The report entries (`mustgo`, `xdock`, `toyota`,
-//! `misc`, `k2xx`, `relabel`, `repack`) run the whole headless report after asking for the run date.
+//! `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`) run the whole headless report after asking for the run date.
 //! `relabel` reads the k2xx output of the same run, so run `k2xx` for that date first; `repack`
 //! reads the k2xx and the relabel output of the same run.
 use sap_scripting::*;
@@ -25,6 +25,7 @@ pub enum AbcChoice {
     K2xx,
     Relabel,
     Repack,
+    NcTsp,
     Vt11,
     Vl06o,
     Zmdesnr,
@@ -35,7 +36,7 @@ pub enum AbcChoice {
 }
 
 /// Menu entries in display order.
-pub const ABC_ENTRIES: [(AbcChoice, &str); 14] = [
+pub const ABC_ENTRIES: [(AbcChoice, &str); 15] = [
     (
         AbcChoice::Mustgo,
         "mustgo - Headless report (asks for the run date)",
@@ -63,6 +64,10 @@ pub const ABC_ENTRIES: [(AbcChoice, &str); 14] = [
     (
         AbcChoice::Repack,
         "repack - Headless report (asks for the run date; needs the k2xx and relabel output of that date)",
+    ),
+    (
+        AbcChoice::NcTsp,
+        "nc_tsp - Headless report (asks for the run date, a range runs as one SAP run; needs [layouts.ZMDESNR.nc_mp])",
     ),
     (AbcChoice::Vt11, "VT11 - Auto Run (from config)"),
     (AbcChoice::Vl06o, "VL06O - Auto Run (from config)"),
@@ -198,6 +203,7 @@ pub fn run_abc_menu(session: Option<&GuiSession>) {
                 | AbcChoice::K2xx
                 | AbcChoice::Relabel
                 | AbcChoice::Repack
+                | AbcChoice::NcTsp
         ) {
             let name = match choice {
                 AbcChoice::Mustgo => "mustgo",
@@ -206,6 +212,7 @@ pub fn run_abc_menu(session: Option<&GuiSession>) {
                 AbcChoice::K2xx => "k2xx",
                 AbcChoice::Relabel => "relabel",
                 AbcChoice::Repack => "repack",
+                AbcChoice::NcTsp => "nc_tsp",
                 _ => "toyota",
             };
             run_report_interactive(session, name);
@@ -252,7 +259,8 @@ mod tests {
         assert_eq!(choice_from_index(4), Some(AbcChoice::K2xx));
         assert_eq!(choice_from_index(5), Some(AbcChoice::Relabel));
         assert_eq!(choice_from_index(6), Some(AbcChoice::Repack));
-        assert_eq!(choice_from_index(7), Some(AbcChoice::Vt11));
+        assert_eq!(choice_from_index(7), Some(AbcChoice::NcTsp));
+        assert_eq!(choice_from_index(8), Some(AbcChoice::Vt11));
         assert_eq!(
             choice_from_index(ABC_ENTRIES.len() - 1),
             Some(AbcChoice::Back)

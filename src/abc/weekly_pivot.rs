@@ -11,7 +11,7 @@
 //! - Plants: distinct trimmed values, case-insensitive then ordinal ascending; a blank plant is
 //!   the `(blank)` column, last (same convention as the per-day pivots, see `inv::pivot_sum`).
 //! - Cells inside the grid with no rows are `0`.
-//! - Per rName: `weekly_pivot_spec`; `None` for an rName without one (none at present).
+//! - Per rName: `weekly_pivot_spec`; `None` for an rName without one (only `nc_masterpack`: it has no pivot, so its merge has no weekly sheet and notes "no weekly pivot defined").
 #![allow(dead_code)]
 
 use super::inv::{fmt_num, parse_num, BLANK_LABEL};
@@ -45,7 +45,7 @@ pub struct WeeklyPivotSpec {
 }
 
 /// The weekly pivot spec of `rname` (same source table and measure as its per-day pivot, minus
-/// the customer dimension for relabel / repack). Every current rName has one.
+/// the customer dimension for relabel / repack). Every rName has one except `nc_masterpack`.
 pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
     let s = |table, plant, measure| {
         Some(WeeklyPivotSpec {
@@ -83,6 +83,8 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
         // add_del: the per-day pivot is long (date, plant, total); the weekly one sums the
         // merged `zvt11` rows (no `export_date`, so the ISO `run_date` rows are used).
         "add_del" => s("zvt11", "plant", Measure::Sum("total")),
+        // nc_masterpack writes no pivot: no weekly sheet either.
+        "nc_masterpack" => None,
         _ => None,
     }
 }
@@ -279,6 +281,10 @@ mod tests {
     #[test]
     fn every_rname_has_a_spec() {
         for n in super::super::registry::report_names() {
+            if n == "nc_masterpack" {
+                assert!(weekly_pivot_spec(n).is_none());
+                continue;
+            }
             let s = weekly_pivot_spec(n).unwrap();
             assert!(super::super::registry::tables(n).contains(&s.source_table));
         }

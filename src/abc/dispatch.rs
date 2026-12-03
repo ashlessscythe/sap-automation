@@ -51,6 +51,15 @@
 //! warehouse = "E01"                  # warehouse number of the kept rows
 //! excluded_containers = ["KC*"]      # container patterns (* and ?) dropped by the first filter
 //!
+//! [abc.nc_masterpack]                # needs [layouts.ZMDESNR.nc_mp]; three ZMDESNR exports (one SAP run per variant), tables tsp / pal / ash, no pivot
+//! tsp_variant = "ZMDESNR_NC_MP_TSP_VARIANT"
+//! ash_variant = "ZMDESNR_NC_MP_ASH_VARIANT"
+//! pal_variant = "ZMDESNR_NC_MP_PAL_VARIANT"
+//! warehouse = "E01"                  # warehouse number of the kept rows
+//! excluded_plants = ["PL90"]         # plants dropped (wildcards * and ?, case-insensitive)
+//! excluded_containers = ["KC*"]      # container patterns dropped
+//! min_gross_weight = 60              # gross weight must be greater than this (integer or decimal)
+//!
 //! [abc.inb_tsp]                      # layout = "SAVED" selects a saved SAP layout by name; without it needs [layouts.ZMDESNR.u_activity] (column titles, "" = blank title, "Storage Bin" twice = both SAP columns; built on the fly, never saved)
 //! variant = "ZMDESNR_INB_TSP_VARIANT"
 //! exclude_plants = ["PL90"]          # plants dropped entirely (case-insensitive)
@@ -96,6 +105,8 @@ use super::inb_tsp::InbTspRules;
 use super::inb_tsp_runner::{run_inb_tsp, InbTspSelection, InbTspSummary};
 use super::inv_runner::{run_misc, run_toyota, run_xdock, InvSelection, InvSummary};
 use super::k2xx_runner::{run_k2xx, K2xxSelection, K2xxSummary};
+use super::nc_masterpack::NcMasterpackRules;
+use super::nc_masterpack_runner::{run_nc_masterpack, NcMasterpackSelection, NcMasterpackSummary};
 use super::nc_tsp::NcTspRules;
 use super::nc_tsp_runner::{run_nc_tsp, NcTspSelection, NcTspSummary};
 use super::raw::RawOptions;
@@ -560,6 +571,98 @@ pub fn nc_tsp_summary_lines(name: &str, date: &RunDate, s: &NcTspSummary) -> Vec
     v
 }
 
+/// Effective settings of an `nc_masterpack` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedNcMasterpack {
+    /// Export/session settings shared with `mustgo` (its VT11/ZMDESNR/LT23 names are unused).
+    pub cfg: MustgoSapConfig,
+    pub sel: NcMasterpackSelection,
+    /// Root of the outputs (`<reports_dir>\ABC\<today>\nc_masterpack\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// A TOML number (integer or float) of `section`; `None` when absent or not a number.
+fn number(section: &Option<toml::Value>, key: &str) -> Option<f64> {
+    let v = section.as_ref()?.get(key)?;
+    v.as_float().or_else(|| v.as_integer().map(|i| i as f64))
+}
+
+/// CLI > `[abc.nc_masterpack]` > `[global]` > defaults. The layout is the one of `nc_tsp`
+/// (`[layouts.ZMDESNR.nc_mp]`); the same errors apply (missing, empty, blank title).
+pub fn resolve_nc_masterpack(
+    input: &ResolveInput,
+    layouts: &crate::utils::layout_store::LayoutStore,
+) -> Result<ResolvedNcMasterpack> {
+    let base = resolve_mustgo(input);
+    let spec = layouts
+        .lookup("ZMDESNR", NC_TSP_LAYOUT)
+        .map_err(|e| anyhow!("nc_masterpack needs the on-the-fly layout: {e}"))?;
+    if spec.columns.is_empty() {
+        return Err(anyhow!(
+            "[layouts.ZMDESNR.{NC_TSP_LAYOUT}] has no columns (nc_masterpack needs the column list)"
+        ));
+    }
+    if spec.columns.iter().any(|c| c.trim().is_empty()) {
+        return Err(anyhow!(
+            "[layouts.ZMDESNR.{NC_TSP_LAYOUT}] contains a blank column title (not supported by nc_masterpack)"
+        ));
+    }
+    let d = NcMasterpackSelection::default();
+    let sel = NcMasterpackSelection {
+        tsp_variant: s(&input.section, "tsp_variant").unwrap_or(d.tsp_variant),
+        ash_variant: s(&input.section, "ash_variant").unwrap_or(d.ash_variant),
+        pal_variant: s(&input.section, "pal_variant").unwrap_or(d.pal_variant),
+        layout_columns: spec.columns.clone(),
+        rules: NcMasterpackRules {
+            warehouse: s(&input.section, "warehouse").unwrap_or(d.rules.warehouse),
+            excluded_plants: str_list(&input.section, "excluded_plants")
+                .unwrap_or(d.rules.excluded_plants),
+            excluded_containers: str_list(&input.section, "excluded_containers")
+                .unwrap_or(d.rules.excluded_containers),
+            min_gross_weight: number(&input.section, "min_gross_weight")
+                .unwrap_or(d.rules.min_gross_weight),
+            pallet_excluded: d.rules.pallet_excluded,
+        },
+    };
+    Ok(ResolvedNcMasterpack {
+        cfg: base.cfg,
+        sel,
+        reports_dir: base.reports_dir,
+    })
+}
+
+/// Resolve `nc_masterpack` from the CLI overrides and `config.toml` (`[abc.nc_masterpack]`,
+/// `[layouts.*]`).
+pub fn resolve_nc_masterpack_from_environment() -> Result<ResolvedNcMasterpack> {
+    resolve_nc_masterpack(
+        &environment_input("nc_masterpack"),
+        &crate::utils::layout_store::LayoutStore::load(),
+    )
+}
+
+/// Printable summary lines of a finished `nc_masterpack` run.
+pub fn nc_masterpack_summary_lines(
+    name: &str,
+    date: &RunDate,
+    s: &NcMasterpackSummary,
+) -> Vec<String> {
+    let (a, z) = date.as_range();
+    let range = if a == z {
+        a.to_string()
+    } else {
+        format!("{a}..{z}")
+    };
+    let mut v = vec![
+        format!("{name} finished (date {range})"),
+        format!(
+            "  rows: exports tsp {} / ash {} / pal {}, tables tsp {}, pal {}, ash {}",
+            s.raw_tsp_rows, s.raw_ash_rows, s.raw_pal_rows, s.tsp_rows, s.pal_rows, s.ash_rows
+        ),
+    ];
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
 /// Name of the on-the-fly ZMDESNR layout of `inb_tsp` (`[layouts.ZMDESNR.u_activity]`; the macro's
 /// layout name, never saved to SAP).
 pub const INB_TSP_LAYOUT: &str = "u_activity";
@@ -801,8 +904,17 @@ pub fn reports_dir_for(name: &str) -> PathBuf {
 /// Names of the reports that have a runner.
 pub fn runnable_reports() -> &'static [&'static str] {
     &[
-        "mustgo", "xdock", "toyota", "misc", "k2xx", "relabel", "repack", "nc_tsp", "inb_tsp",
+        "mustgo",
+        "xdock",
+        "toyota",
+        "misc",
+        "k2xx",
+        "relabel",
+        "repack",
+        "nc_tsp",
+        "inb_tsp",
         "add_del",
+        "nc_masterpack",
     ]
 }
 
@@ -995,6 +1107,16 @@ pub fn run_report_on(
             let mut steps = RealSapSteps::new(session, resolved.cfg);
             run_nc_tsp(&mut steps, date, &resolved.sel, &out)
                 .map(|s| (nc_tsp_summary_lines(name, date, &s), s.outputs))
+        }),
+        "nc_masterpack" => resolve_nc_masterpack_from_environment().and_then(|resolved| {
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_nc_masterpack(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (nc_masterpack_summary_lines(name, date, &s), s.outputs))
         }),
         "inb_tsp" => resolve_inb_tsp_from_environment().and_then(|resolved| {
             let out = OutputSpec {
@@ -1276,6 +1398,112 @@ mod tests {
             .to_string();
         assert!(e.contains("nc_mp"), "{e}");
         let e = resolve_nc_tsp(&input, &nc_layouts("[\"Serial #\", \"\"]"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("blank column title"), "{e}");
+    }
+
+    #[test]
+    fn nc_masterpack_defaults_precedence_and_summary() {
+        let l = nc_layouts("[\"Serial #\", \"Pallet\"]");
+        let r = resolve_nc_masterpack(&ResolveInput::default(), &l).unwrap();
+        assert_eq!(r.sel.tsp_variant, "ZMDESNR_NC_MP_TSP_VARIANT");
+        assert_eq!(r.sel.ash_variant, "ZMDESNR_NC_MP_ASH_VARIANT");
+        assert_eq!(r.sel.pal_variant, "ZMDESNR_NC_MP_PAL_VARIANT");
+        assert_eq!(r.sel.layout_columns, ["Serial #", "Pallet"]);
+        assert_eq!(r.sel.rules, NcMasterpackRules::default());
+        assert_eq!(r.reports_dir, PathBuf::from("reports"));
+        let r = resolve_nc_masterpack(
+            &ResolveInput {
+                cli_reports_dir: Some("C:/cli".into()),
+                global_reports_dir: Some("C:/global".into()),
+                section: section(
+                    "tsp_variant = \"V1\"\nash_variant = \"V2\"\npal_variant = \"V3\"\nwarehouse = \"W2\"\nexcluded_plants = [\"P9\", \"Q*\"]\nexcluded_containers = [\"X*\"]\nmin_gross_weight = 12.5\n",
+                ),
+                ..ResolveInput::default()
+            },
+            &l,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                r.sel.tsp_variant.as_str(),
+                r.sel.ash_variant.as_str(),
+                r.sel.pal_variant.as_str()
+            ),
+            ("V1", "V2", "V3")
+        );
+        assert_eq!(r.sel.rules.warehouse, "W2");
+        assert_eq!(r.sel.rules.excluded_plants, ["P9", "Q*"]);
+        assert_eq!(r.sel.rules.excluded_containers, ["X*"]);
+        assert_eq!(r.sel.rules.min_gross_weight, 12.5);
+        assert_eq!(r.reports_dir, PathBuf::from("C:/cli"));
+        // an integer weight is accepted; a wrong type or an empty list keeps the default
+        let r = resolve_nc_masterpack(
+            &ResolveInput {
+                section: section("min_gross_weight = 75\nexcluded_plants = []\nwarehouse = 5\n"),
+                ..ResolveInput::default()
+            },
+            &l,
+        )
+        .unwrap();
+        assert_eq!(r.sel.rules.min_gross_weight, 75.0);
+        assert_eq!(
+            r.sel.rules.excluded_plants,
+            NcMasterpackRules::default().excluded_plants
+        );
+        assert_eq!(
+            r.sel.rules.warehouse,
+            NcMasterpackRules::default().warehouse
+        );
+        let r = resolve_nc_masterpack(
+            &ResolveInput {
+                section: section("min_gross_weight = \"x\"\n"),
+                ..ResolveInput::default()
+            },
+            &l,
+        )
+        .unwrap();
+        assert_eq!(r.sel.rules.min_gross_weight, 60.0);
+        assert_eq!(check_report("NC_MASTERPACK").unwrap(), "nc_masterpack");
+
+        let day = |d: u32| chrono::NaiveDate::from_ymd_opt(2026, 11, d).unwrap();
+        let sum = NcMasterpackSummary {
+            outputs: vec![PathBuf::from("n.tsv")],
+            raw_tsp_rows: 10,
+            raw_ash_rows: 9,
+            raw_pal_rows: 8,
+            tsp_rows: 4,
+            pal_rows: 3,
+            ash_rows: 2,
+        };
+        let one = nc_masterpack_summary_lines("nc_masterpack", &RunDate::single(day(30)), &sum);
+        assert!(one[0].contains("2026-11-30") && !one[0].contains(".."));
+        assert!(one[1].contains("tsp 10") && one[1].contains("ash 2"));
+        assert!(one.last().unwrap().contains("n.tsv"));
+        let range = RunDate {
+            date1: day(24),
+            date2: Some(day(30)),
+        };
+        assert!(
+            nc_masterpack_summary_lines("nc_masterpack", &range, &sum)[0]
+                .contains("2026-11-24..2026-11-30")
+        );
+    }
+
+    #[test]
+    fn nc_masterpack_layout_problems_are_clear_errors() {
+        let input = ResolveInput::default();
+        let none = crate::utils::layout_store::LayoutStore::default();
+        let e = resolve_nc_masterpack(&input, &none)
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("[layouts.ZMDESNR.nc_mp]"), "{e}");
+        let e = resolve_nc_masterpack(&input, &nc_layouts("[]"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("nc_mp"), "{e}");
+        let e = resolve_nc_masterpack(&input, &nc_layouts("[\"Serial #\", \"\"]"))
             .unwrap_err()
             .to_string();
         assert!(e.contains("blank column title"), "{e}");

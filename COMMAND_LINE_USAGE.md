@@ -226,7 +226,7 @@ Combinations of `--with-prereqs` for a single run (`--rname=repack --run-date=<d
 
 `--rname` and `--run-date` require each other. Allowed with them: `--skip-sap-check`, `--keep-awake`, `--reports-dir`,
 `--date-format`, `--timezone`, `--ignore-display-error`, `--date-range-buffer`, `--use-clipboard`, `--output-format`, `--loop`, `--merge`, `--no-sap`, `--skip-existing`, `--with-prereqs`, `--output-date`, `--multi-conn`, `--conn-count`. Defaults for variants, layouts, warehouse and clean-up come from the
-optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` / `[abc.inb_tsp]` / `[abc.add_del]` section (see [CONFIG.md](CONFIG.md)); there are no per-tcode flags for a report.
+optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` / `[abc.inb_tsp]` / `[abc.add_del]` / `[abc.nc_masterpack]` section (see [CONFIG.md](CONFIG.md)); there are no per-tcode flags for a report.
 
 ```bash
 ./sap_automation.exe --rname=mustgo --run-date=2026-11-05
@@ -239,6 +239,7 @@ optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.
 ./sap_automation.exe --rname=relabel --run-date=2026-11-05                     # after k2xx for the same date, same day
 ./sap_automation.exe --rname=repack --run-date=2026-11-05                      # after k2xx and relabel for the same date, same day
 ./sap_automation.exe --rname=nc_tsp --run-date=2026-11-30                      # one SAP run; a range or WKnn is ONE SAP run too (without --loop)
+./sap_automation.exe --rname=nc_masterpack --run-date=2026-11-30                # three SAP runs (variants tsp / ash / pal); a range or WKnn = one run per variant
 ./sap_automation.exe --rname=inb_tsp --run-date=2026-12-01                      # one SAP run (ZMDESNR information radial); a range or WKnn is ONE SAP run too
 ./sap_automation.exe --rname=toyota --run-date=WK45                          # ZMDETPC 2026-10-29..2026-11-10
 ./sap_automation.exe --rname=toyota --run-date=WK45 --date-range-buffer=0    # ZMDETPC 2026-11-01..2026-11-07
@@ -329,6 +330,15 @@ went from status 7 to a lower one and back to 7 after more than 24 h, `NO` withi
 macro, which writes none). An empty ZVT11 list or a VT22 without changes does not stop the run (header-only tables, WARNING); no data in VT11, VL06O or ZMDETPC stops it and writes nothing.
 Weekly pivot on merge = `zvt11` by plant, sum of `total`. Not run against live SAP yet.
 
+`nc_masterpack` has no prerequisites and takes a single date, a range (`A..B`) or a week (`WKnn`); without `--loop` a range goes to SAP in one run per variant
+(three runs per report run; `--loop`/`--merge`/`--skip-existing`/`--no-sap` work as for the other reports). Flow: the ZMDESNR user-activity report (tab 7, radial Report) three times
+with the variants `tsp_variant`, `ash_variant` and `pal_variant` and the column titles of `[layouts.ZMDESNR.nc_mp]` applied on the fly (never saved; shared with `nc_tsp`).
+`tsp` and `ash` keep rows with pallet other than 1, plant not in `excluded_plants`, blank parent serial number, the required status, gross weight greater than
+`min_gross_weight`, the warehouse and a container not matching `excluded_containers`; `pal` keeps status `PAL` in the warehouse. `ash` gets two lookup columns, `stat_1`
+(from `tsp`) and `stat_2` (from `pal`), `-` when there is no match. No pivot is written (the macro has none) and no weekly pivot sheet. No data, an empty export, a missing
+column or an error in any of the three exports stops the run and writes nothing. The text export truncates `Delivery` in the `pal` list (7 characters), so `delivery` is not reliable there.
+Not run against live SAP yet (the tab-7 step is the one `nc_tsp` ran live).
+
 `inb_tsp` (replaces the macro's `inb_rs.exe` step) has no prerequisites and takes a single date, a range (`A..B`) or a week (`WKnn`); without `--loop`
 a range goes to SAP in **one** run (ZMDESNR tab 7, information radial `radP_USER`, `Created on` / `S_DATE` from the first to the last day, no Back).
 Flow: variant `ZMDESNR_INB_TSP_VARIANT` (key `variant`) and the 14 column titles of `[layouts.ZMDESNR.u_activity]` (one is blank: the customer column; `Storage Bin` is listed twice because SAP has two columns with that title, the export header `StorageBin` is the one used, `Bin` is dropped)
@@ -369,6 +379,7 @@ non-zero before SAP is touched (clap errors exit with 2).
   one column per plant, `Grand Total`; count of `lm_serial_number`; `(blank)` last).
 * Outputs `nc_tsp`: `<reports_dir>\ABC\<today yyyy-mm-dd>\nc_tsp\<date>_NC_TSP_ORIG.tsv`, `..._TSP.tsv`, `..._MAIN.tsv`, `..._PIVOT.tsv`
   (`created_on`, `plant`, `count`; long form, blank plant `(blank)` last). `<date>` is `MM-DD-YYYY` or `WK_<n>` for a range.
+* Outputs `nc_masterpack`: `<reports_dir>\ABC\<today yyyy-mm-dd>\nc_masterpack\<date>_NC_MASTERPACK_TSP.tsv`, `..._PAL.tsv`, `..._ASH.tsv` (no pivot).
 * Outputs `inb_tsp`: `<reports_dir>\ABC\<today yyyy-mm-dd>\inb_tsp\<date>_INB_TSP_ORIG.tsv`, `..._FILTERED.tsv`, `..._PIVOT.tsv`
   (`created_on`, then one column per plant; wide).
 * Temporary SAP exports (text with tabs, forced): `<reports_dir>\<TCODE>\<yyyymmddhhmmss>_<TCODE>.txt`; deleted after a

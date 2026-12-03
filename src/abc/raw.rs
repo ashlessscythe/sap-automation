@@ -413,7 +413,7 @@ pub const LT23_ALIASES: &[(&str, &str)] = &[
 ];
 
 /// Load + rename in one go. `tcode` is `vt11`, `vt11_inv` (INV list layout), `vt11_add_del`, `vl06o`, `zmdesnr`,
-/// `lt23`, `zmdetpc`, `zvt11`, `nc_tsp` or `inb_tsp`.
+/// `lt23`, `zmdetpc`, `zvt11`, `nc_tsp`, `nc_masterpack` (same as `nc_tsp`) or `inb_tsp`.
 pub fn load_export_canonical(
     tcode: &str,
     name: &str,
@@ -429,7 +429,7 @@ pub fn load_export_canonical(
         "lt23" => LT23_ALIASES,
         "zmdetpc" => ZMDETPC_ALIASES,
         "zvt11" => ZVT11_ALIASES,
-        "nc_tsp" => NC_TSP_ALIASES,
+        "nc_tsp" | "nc_masterpack" => NC_TSP_ALIASES,
         "inb_tsp" => INB_TSP_ALIASES,
         other => return Err(anyhow!("no header aliases known for tcode '{other}'")),
     };
@@ -438,7 +438,7 @@ pub fn load_export_canonical(
         resolve_inb_tsp_bin(&mut t)?;
     }
     rename_headers(&mut t, aliases);
-    if tcode == "nc_tsp" {
+    if tcode == "nc_tsp" || tcode == "nc_masterpack" {
         drop_list_marker_column(&mut t);
     }
     Ok(t)

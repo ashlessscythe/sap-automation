@@ -1,7 +1,7 @@
 //! "ABC Headless" submenu: entry point for the reports used by the headless ABC runner
 //! (see `docs/private/abc_headless_plan.md`). Entries for steps without a standalone run (ZMDETPC,
 //! LT23) are shown but only print a notice. The report entries (`mustgo`, `xdock`, `toyota`,
-//! `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del`) run the whole headless report after asking for the run date.
+//! `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del`, `nc_masterpack`) run the whole headless report after asking for the run date.
 //! `relabel` reads the k2xx output of the same run, so run `k2xx` for that date first; `repack`
 //! reads the k2xx and the relabel output of the same run.
 use sap_scripting::*;
@@ -28,6 +28,7 @@ pub enum AbcChoice {
     NcTsp,
     InbTsp,
     AddDel,
+    NcMasterpack,
     Vt11,
     Vl06o,
     Zmdesnr,
@@ -38,7 +39,7 @@ pub enum AbcChoice {
 }
 
 /// Menu entries in display order.
-pub const ABC_ENTRIES: [(AbcChoice, &str); 17] = [
+pub const ABC_ENTRIES: [(AbcChoice, &str); 18] = [
     (
         AbcChoice::Mustgo,
         "mustgo - Headless report (asks for the run date)",
@@ -78,6 +79,10 @@ pub const ABC_ENTRIES: [(AbcChoice, &str); 17] = [
     (
         AbcChoice::AddDel,
         "add_del - Headless report (asks for the run date; VT11, VL06O, ZVT11, VT22, ZMDETPC)",
+    ),
+    (
+        AbcChoice::NcMasterpack,
+        "nc_masterpack - Headless report (asks for the run date; three ZMDESNR exports, a range is one SAP run each; needs [layouts.ZMDESNR.nc_mp])",
     ),
     (AbcChoice::Vt11, "VT11 - Auto Run (from config)"),
     (AbcChoice::Vl06o, "VL06O - Auto Run (from config)"),
@@ -216,6 +221,7 @@ pub fn run_abc_menu(session: Option<&GuiSession>) {
                 | AbcChoice::NcTsp
                 | AbcChoice::InbTsp
                 | AbcChoice::AddDel
+                | AbcChoice::NcMasterpack
         ) {
             let name = match choice {
                 AbcChoice::Mustgo => "mustgo",
@@ -227,6 +233,7 @@ pub fn run_abc_menu(session: Option<&GuiSession>) {
                 AbcChoice::NcTsp => "nc_tsp",
                 AbcChoice::InbTsp => "inb_tsp",
                 AbcChoice::AddDel => "add_del",
+                AbcChoice::NcMasterpack => "nc_masterpack",
                 _ => "toyota",
             };
             run_report_interactive(session, name);
@@ -276,7 +283,8 @@ mod tests {
         assert_eq!(choice_from_index(7), Some(AbcChoice::NcTsp));
         assert_eq!(choice_from_index(8), Some(AbcChoice::InbTsp));
         assert_eq!(choice_from_index(9), Some(AbcChoice::AddDel));
-        assert_eq!(choice_from_index(10), Some(AbcChoice::Vt11));
+        assert_eq!(choice_from_index(10), Some(AbcChoice::NcMasterpack));
+        assert_eq!(choice_from_index(11), Some(AbcChoice::Vt11));
         assert_eq!(
             choice_from_index(ABC_ENTRIES.len() - 1),
             Some(AbcChoice::Back)

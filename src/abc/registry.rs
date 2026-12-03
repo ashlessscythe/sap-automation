@@ -63,6 +63,10 @@ pub enum Step {
     Vt22Changes,
     /// add_del: format `zvt11` (sort, dedup, `date`, `pallets`), merge ZMDETPC, `pallets` rule.
     BuildZvt11,
+    /// ZMDESNR user-activity report three times (variants tsp, ash, pal) (nc_masterpack).
+    ZmdesnrUserActivityTriple,
+    /// nc_masterpack: `filter_main` (tsp, ash), `filter_pal`, `stat_1` / `stat_2` lookups into `ash`.
+    FilterNcMasterpack,
     /// Write output tables.
     Save,
 }
@@ -200,6 +204,20 @@ pub const NC_TSP: ReportDef = ReportDef {
     output_tables: &["orig", "tsp", "main", "pivot"],
 };
 
+/// `nc_masterpack` (spec 5.17): the ZMDESNR user-activity report (tab 7) once per variant (`tsp`,
+/// `ash`, `pal`; a range is one SAP run per variant) -> tables `tsp`, `pal`, `ash` (with the
+/// `stat_1` / `stat_2` lookup columns). No pivot, no prerequisites.
+pub const NC_MASTERPACK: ReportDef = ReportDef {
+    name: "nc_masterpack",
+    folder: "ABC",
+    steps: &[
+        Step::ZmdesnrUserActivityTriple,
+        Step::FilterNcMasterpack,
+        Step::Save,
+    ],
+    output_tables: &["tsp", "pal", "ash"],
+};
+
 /// `inb_tsp` (spec 5.9): ZMDESNR user-activity INFORMATION list (tab 7, `radP_USER`) for the run
 /// date or the whole range in one SAP run -> `orig` (the export) -> `filtered` (the native port of
 /// the external `inb_rs` tool: parent / plant / storage location filters, dedup) -> wide pivot
@@ -235,7 +253,17 @@ pub const ADD_DEL: ReportDef = ReportDef {
 };
 
 const REPORTS: &[ReportDef] = &[
-    MUSTGO, XDOCK, TOYOTA, MISC, K2XX, RELABEL, REPACK, NC_TSP, INB_TSP, ADD_DEL,
+    MUSTGO,
+    XDOCK,
+    TOYOTA,
+    MISC,
+    K2XX,
+    RELABEL,
+    REPACK,
+    NC_TSP,
+    INB_TSP,
+    ADD_DEL,
+    NC_MASTERPACK,
 ];
 
 /// Case-insensitive lookup by rName.
@@ -414,7 +442,8 @@ mod tests {
         assert_eq!(tables("Repack"), ["snr_repack", "repack_sn", "pivot"]);
         assert!(tables("nope").is_empty());
         for n in report_names() {
-            assert!(tables(n).contains(&"pivot"));
+            // nc_masterpack is the one report without a pivot table
+            assert_eq!(tables(n).contains(&"pivot"), n != "nc_masterpack", "{n}");
         }
     }
 
@@ -472,6 +501,26 @@ mod tests {
             "2026-12-02",
             "inb_tsp",
             "12-01-2026_INB_TSP_FILTERED.tsv",
+        ]
+        .iter()
+        .collect();
+        assert_eq!(p, expect);
+    }
+
+    #[test]
+    fn nc_masterpack_output_path_and_chain() {
+        let def = find_report("NC_MASTERPACK").expect("registered");
+        assert_eq!(def.folder, "ABC");
+        assert_eq!(chain("nc_masterpack"), ["nc_masterpack"]);
+        assert_eq!(tables("nc_masterpack"), ["tsp", "pal", "ash"]);
+        let run = RunDate::single(d(2026, 11, 30));
+        let p = output_path(Path::new("R"), def, d(2026, 12, 1), &run, "ash");
+        let expect: PathBuf = [
+            "R",
+            "ABC",
+            "2026-12-01",
+            "nc_masterpack",
+            "11-30-2026_NC_MASTERPACK_ASH.tsv",
         ]
         .iter()
         .collect();

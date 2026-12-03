@@ -19,6 +19,7 @@ use super::add_del_runner::{AddDelSteps, Vt22Output};
 use super::inb_tsp_runner::InbTspSteps;
 use super::inv_runner::{InvSteps, MiscSteps};
 use super::k2xx_runner::K2xxSteps;
+use super::nc_masterpack_runner::NcMasterpackSteps;
 use super::nc_tsp_runner::NcTspSteps;
 use super::raw::RawOptions;
 use super::relabel_runner::RelabelSteps;
@@ -726,6 +727,25 @@ impl NcTspSteps for RealSapSteps<'_> {
         let outcome = crate::zmdesnr_activity::run_activity_export_outcome(self.session, &params)
             .map_err(|e| anyhow!("zmdesnr (user activity): SAP step failed: {e}"))?;
         finish_step(&self.cfg, "nc_tsp", outcome)
+    }
+}
+
+impl NcMasterpackSteps for RealSapSteps<'_> {
+    /// Same SAP step as `nc_tsp` (radial Report, on-the-fly layout, one Back); only the loader
+    /// key / log label differ.
+    fn masterpack_report(
+        &mut self,
+        date: &RunDate,
+        variant: &str,
+        layout_columns: &[String],
+    ) -> Result<StepOutput> {
+        let (target, _) = self.target("ZMDESNR");
+        let params = nc_tsp_params(&self.cfg, date, variant, layout_columns, target);
+        let outcome = crate::zmdesnr_activity::run_activity_export_outcome(self.session, &params)
+            .map_err(|e| {
+            anyhow!("zmdesnr (user activity, nc_masterpack): SAP step failed: {e}")
+        })?;
+        finish_step(&self.cfg, "nc_masterpack", outcome)
     }
 }
 

@@ -210,6 +210,15 @@ excluded_containers = ["KC*"]       # container patterns (* and ?) dropped by th
 [layouts.ZMDESNR.nc_mp]
 columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
 
+[abc.nc_masterpack]                 # three ZMDESNR exports (one SAP run per variant) -> tables tsp / pal / ash; needs [layouts.ZMDESNR.nc_mp] above
+tsp_variant = "ZMDESNR_NC_MP_TSP_VARIANT"
+ash_variant = "ZMDESNR_NC_MP_ASH_VARIANT"
+pal_variant = "ZMDESNR_NC_MP_PAL_VARIANT"
+warehouse = "E01"                   # warehouse number of the kept rows
+excluded_plants = ["PL90"]          # plants dropped (wildcards * and ?)
+excluded_containers = ["KC*"]       # container patterns dropped
+min_gross_weight = 60               # gross weight must be greater than this
+
 [abc.inb_tsp]                       # ZMDESNR user-activity INFORMATION (tab 7); needs [layouts.ZMDESNR.u_activity] below unless `layout` is set
 variant = "ZMDESNR_INB_TSP_VARIANT"
 # layout = "SAVED_LAYOUT"           # optional: select a layout that ALREADY EXISTS in SAP by name (the macro's way) instead of building the

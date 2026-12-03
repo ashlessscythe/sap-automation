@@ -281,6 +281,25 @@ excluded_containers = ["KC*"]    # default: only KC*
 columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
 ```
 
+### ABC Headless Section (`[abc.nc_masterpack]`)
+
+Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.nc_masterpack]` > `[global]` > default). Used only by `--rname=nc_masterpack`
+(and the ABC Headless > nc_masterpack menu entry). `tsp_variant`, `ash_variant` and `pal_variant` are the three ZMDESNR user-activity variants (tab 7, one SAP
+run each), `warehouse` the warehouse number of the kept rows, `excluded_plants` and `excluded_containers` patterns (`*` and `?`, case-insensitive) that are
+dropped, `min_gross_weight` the number the gross weight must exceed. The column list comes from `[layouts.ZMDESNR.nc_mp]` (the same section as `nc_tsp`, see
+above): applied on the fly, **never saved**; required. Not run against live SAP yet.
+
+```toml
+[abc.nc_masterpack]
+tsp_variant = "ZMDESNR_NC_MP_TSP_VARIANT"
+ash_variant = "ZMDESNR_NC_MP_ASH_VARIANT"
+pal_variant = "ZMDESNR_NC_MP_PAL_VARIANT"
+warehouse = "E01"
+excluded_plants = ["PL90"]
+excluded_containers = ["KC*"]
+min_gross_weight = 60
+```
+
 ### ABC Headless Section (`[abc.add_del]`)
 
 Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.add_del]` > `[global]` > default). Used only by `--rname=add_del`

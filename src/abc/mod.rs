@@ -12,6 +12,8 @@ pub mod k2xx;
 pub mod k2xx_runner;
 pub mod merge;
 pub mod mustgo;
+pub mod nc_masterpack;
+pub mod nc_masterpack_runner;
 pub mod nc_tsp;
 pub mod nc_tsp_runner;
 pub mod ops;

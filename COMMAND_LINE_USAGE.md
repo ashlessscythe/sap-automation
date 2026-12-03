@@ -226,7 +226,7 @@ Combinations of `--with-prereqs` for a single run (`--rname=repack --run-date=<d
 
 `--rname` and `--run-date` require each other. Allowed with them: `--skip-sap-check`, `--keep-awake`, `--reports-dir`,
 `--date-format`, `--timezone`, `--ignore-display-error`, `--date-range-buffer`, `--use-clipboard`, `--output-format`, `--loop`, `--merge`, `--no-sap`, `--skip-existing`, `--with-prereqs`, `--output-date`, `--multi-conn`, `--conn-count`. Defaults for variants, layouts, warehouse and clean-up come from the
-optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` / `[abc.inb_tsp]` section (see [CONFIG.md](CONFIG.md)); there are no per-tcode flags for a report.
+optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` / `[abc.inb_tsp]` / `[abc.add_del]` section (see [CONFIG.md](CONFIG.md)); there are no per-tcode flags for a report.
 
 ```bash
 ./sap_automation.exe --rname=mustgo --run-date=2026-11-05
@@ -319,6 +319,15 @@ column titles of `[layouts.ZMDESNR.nc_mp]` applied on the fly (never saved; a mi
 `count` of `serial_`; one row per date and plant). An export without data rows stops the run with `NO DATA`; an empty `tsp` / `main` after
 filtering is valid (header-only files). With `--loop --merge` the merged workbook holds `orig`, `tsp`, `main`, `pivot` (days concatenated, `run_date`
 first) and the computed `weekly_pivot` (count of `storage_bin` of `main` by plant). Not run against live SAP yet.
+
+`add_del` has no prerequisites and takes a single date, a range (`A..B`) or a week (`WKnn`); a range goes to SAP in one run per step (`--loop`/`--merge` work as for the other reports).
+Flow: VT11 (shipments) -> VL06O item view by shipments (`vl06o`, kept as exported) -> ZVT11 Closed for the distinct deliveries (run date +- `zvt11_days`) ->
+VT22 change documents for the ZVT11 shipments -> ZMDETPC summarised for the ZVT11 deliveries. `zvt11` = sorted by delivery, first row per delivery,
+`date` = shipment end date, empty `pallets` (becomes `1`), merged with ZMDETPC (`delivery_`, `pallet`, `child`, `total`; blank when ZMDETPC has no row).
+`vt22` = one row per change record (`shipment_number`, `date`, `time`, `datetime`, `old_value`, `new_value`, `changes`): `changes` is `YES` when a shipment
+went from status 7 to a lower one and back to 7 after more than 24 h, `NO` within 24 h, else blank. `pivot` = `date`, `plant`, sum of `total` (the ZMDETPC pallet + child; an addition to the
+macro, which writes none). An empty ZVT11 list or a VT22 without changes does not stop the run (header-only tables, WARNING); no data in VT11, VL06O or ZMDETPC stops it and writes nothing.
+Weekly pivot on merge = `zvt11` by plant, sum of `total`. Not run against live SAP yet.
 
 `inb_tsp` (replaces the macro's `inb_rs.exe` step) has no prerequisites and takes a single date, a range (`A..B`) or a week (`WKnn`); without `--loop`
 a range goes to SAP in **one** run (ZMDESNR tab 7, information radial `radP_USER`, `Created on` / `S_DATE` from the first to the last day, no Back).

@@ -1,5 +1,7 @@
 //! Headless ABC report runner (see `docs/private/abc_headless_plan.md`).
 pub mod adapters;
+pub mod add_del;
+pub mod add_del_runner;
 pub mod dispatch;
 pub mod inb_tsp;
 pub mod inb_tsp_runner;

@@ -281,6 +281,27 @@ excluded_containers = ["KC*"]    # default: only KC*
 columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
 ```
 
+### ABC Headless Section (`[abc.add_del]`)
+
+Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.add_del]` > `[global]` > default). Used only by `--rname=add_del`
+(and the ABC Headless > add_del menu entry). Keys: `vt11_variant` / `vt11_layout` (shipment list), `vl06o_variant` (optional) / `vl06o_layout`
+(item view, kept as exported), `zvt11_variant` / `zvt11_layout` / `zvt11_days` (ZVT11 Closed for the deliveries, run date +- days, default 100),
+`vt22_variant` / `vt22_layout` (VT22 change documents; no dates are typed, the variant carries the selection window; the layout must exist in SAP,
+an unknown name is an error), `zmdetpc_variant`. No `[layouts.*]` section is needed. Not run against live SAP yet (VT22 control ids come from the macro only).
+
+```toml
+[abc.add_del]
+vt11_variant = "VT11_ADD_DEL_VARIANT"
+vt11_layout = "VT11_ADD_DEL_LAYOUT"
+vl06o_layout = "VL06O_ADD_DEL_LAYOUT"
+zvt11_variant = "ZVT11_ADD_DEL_VARIANT"
+zvt11_layout = "ZVT11_ADD_DEL_LAYOUT"
+zvt11_days = 100
+vt22_variant = "VT22_ADD_DEL_VARIANT"
+vt22_layout = "VT22_ADD_DEL_LAYOUT"
+zmdetpc_variant = "ZMDETPC_VARIANT"
+```
+
 ### ABC Headless Section (`[abc.inb_tsp]`)
 
 Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.inb_tsp]` > `[global]` > default). Used only by `--rname=inb_tsp`

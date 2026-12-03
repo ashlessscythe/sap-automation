@@ -15,6 +15,7 @@
 //! unverified.
 #![allow(dead_code)]
 
+use super::add_del_runner::{AddDelSteps, Vt22Output};
 use super::inb_tsp_runner::InbTspSteps;
 use super::inv_runner::{InvSteps, MiscSteps};
 use super::k2xx_runner::K2xxSteps;
@@ -29,6 +30,7 @@ use crate::utils::export_outcome::ExportOutcome;
 use crate::utils::sap_export_utils::{export_file_name, ExportTarget};
 use crate::vl06o::VL06OParams;
 use crate::vt11::VT11Params;
+use crate::vt22::Vt22Params;
 use crate::zmdesnr::ZMDESNRParams;
 use crate::zmdesnr_activity::{ActivityRadial, LayoutChoice, ZmdesnrActivityParams};
 use crate::zmdetpc::ZMDETPCParams;
@@ -419,6 +421,47 @@ pub fn inb_tsp_params(
     p
 }
 
+/// `add_del`: VT22 change documents for the shipments with the variant (it carries the selection
+/// window, no dates are typed) and the layout (strict), exported as text with tabs.
+pub fn vt22_params(
+    cfg: &MustgoSapConfig,
+    shipments: &[String],
+    variant: &str,
+    layout: &str,
+    target: ExportTarget,
+) -> Vt22Params {
+    Vt22Params {
+        shipments: shipments.to_vec(),
+        variant: Some(variant.to_string()).filter(|v| !v.trim().is_empty()),
+        layout: Some(layout.to_string()).filter(|l| !l.trim().is_empty()),
+        export_target: Some(target),
+        ignore_display_error: cfg.ignore_display_error,
+        ..Vt22Params::default()
+    }
+}
+
+/// Map a VT22 export outcome to the raw bytes (the file is read, and deleted afterwards when
+/// configured); no-data stays no-data, an error is an `Err`.
+pub fn finish_vt22(cfg: &MustgoSapConfig, outcome: ExportOutcome) -> Result<Vt22Output> {
+    match outcome {
+        ExportOutcome::File(path) => {
+            if path.as_os_str().is_empty() {
+                return Err(anyhow!("vt22: export produced no file (clipboard export)"));
+            }
+            let bytes = std::fs::read(&path)
+                .with_context(|| format!("vt22: cannot read export {}", path.display()))?;
+            if cfg.delete_exports {
+                if let Err(e) = std::fs::remove_file(&path) {
+                    println!("[mustgo] could not delete export {}: {e}", path.display());
+                }
+            }
+            Ok(Vt22Output::Raw(bytes))
+        }
+        ExportOutcome::NoData(m) => Ok(Vt22Output::NoData(m)),
+        ExportOutcome::Error(m) => Err(anyhow!("vt22: export failed: {m}")),
+    }
+}
+
 /// Map an export outcome to a step output (via [`outcome_to_output`]) and, when configured,
 /// delete the export file after it loaded successfully. A file that failed to load stays.
 pub fn finish_step(
@@ -703,6 +746,60 @@ impl InbTspSteps for RealSapSteps<'_> {
     }
 }
 
+impl AddDelSteps for RealSapSteps<'_> {
+    fn vt11(&mut self, date: &RunDate, variant: &str, layout: &str) -> Result<StepOutput> {
+        let (target, _) = self.target("VT11");
+        // no `monday_include_sunday` (macro row 131)
+        let params = inv_vt11_params(&self.cfg, date, variant, layout, target);
+        let outcome = crate::vt11::run_export_outcome(self.session, &params)
+            .map_err(|e| anyhow!("vt11: SAP step failed: {e}"))?;
+        // the `btn_5_7` list layout has its own header aliases
+        finish_step(&self.cfg, "vt11_add_del", outcome)
+    }
+
+    fn vl06o_by_shipments(
+        &mut self,
+        shipments: &[String],
+        variant: &str,
+        layout: &str,
+    ) -> Result<StepOutput> {
+        K2xxSteps::vl06o_by_shipments(self, shipments, variant, layout)
+    }
+
+    fn zvt11_closed(
+        &mut self,
+        deliveries: &[String],
+        from: NaiveDate,
+        to: NaiveDate,
+        variant: &str,
+        layout: &str,
+    ) -> Result<StepOutput> {
+        K2xxSteps::zvt11_closed(self, deliveries, from, to, variant, layout)
+    }
+
+    fn vt22_changes(
+        &mut self,
+        shipments: &[String],
+        variant: &str,
+        layout: &str,
+    ) -> Result<Vt22Output> {
+        let (target, _) = self.target("VT22");
+        let params = vt22_params(&self.cfg, shipments, variant, layout, target);
+        let outcome = crate::vt22::run_export_outcome(self.session, &params)
+            .map_err(|e| anyhow!("vt22: SAP step failed: {e}"))?;
+        finish_vt22(&self.cfg, outcome)
+    }
+
+    fn zmdetpc_summarised(
+        &mut self,
+        deliveries: &[String],
+        date: &RunDate,
+        variant: &str,
+    ) -> Result<StepOutput> {
+        InvSteps::zmdetpc_summarised(self, deliveries, date, variant)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -815,6 +912,72 @@ mod tests {
         assert_eq!(p.layout, LayoutChoice::OnTheFly(cols));
         assert!(p.pre_export_back && p.export_target.is_some());
         assert_eq!(p.date_format.as_deref(), Some("yyyy-mm-dd"));
+    }
+
+    #[test]
+    fn vt22_params_mapping_and_outcomes() {
+        let cfg = MustgoSapConfig::default();
+        let t = export_target(
+            &cfg,
+            "VT22",
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 3)
+                .unwrap()
+                .and_hms_opt(8, 0, 0)
+                .unwrap(),
+        );
+        let p = vt22_params(&cfg, &["24100294".to_string()], "V1", "L1", t.clone());
+        assert_eq!(p.shipments, ["24100294"]);
+        assert_eq!(p.variant.as_deref(), Some("V1"));
+        assert_eq!(p.layout.as_deref(), Some("L1"));
+        assert!(p.date_from.is_none() && p.date_to.is_none());
+        assert_eq!(p.export_target.as_ref().unwrap().export_type, 1);
+        assert!(p.export_target.unwrap().file_name.ends_with("_VT22.txt"));
+        assert_eq!(p.t_code, "VT22");
+        // a blank variant / layout is "none"
+        let p = vt22_params(&cfg, &["1".to_string()], " ", "", t);
+        assert!(p.variant.is_none() && p.layout.is_none());
+
+        let keep = MustgoSapConfig {
+            delete_exports: false,
+            ..cfg
+        };
+        assert_eq!(
+            finish_vt22(&keep, ExportOutcome::NoData("none".into())).unwrap(),
+            Vt22Output::NoData("none".into())
+        );
+        assert!(finish_vt22(&keep, ExportOutcome::Error("boom".into())).is_err());
+        assert!(finish_vt22(&keep, ExportOutcome::File(PathBuf::new())).is_err());
+        let f = std::env::temp_dir().join(format!("vt22_adapter_{}.txt", std::process::id()));
+        std::fs::write(&f, b"abc").unwrap();
+        assert_eq!(
+            finish_vt22(&keep, ExportOutcome::File(f.clone())).unwrap(),
+            Vt22Output::Raw(b"abc".to_vec())
+        );
+        assert!(f.is_file(), "kept without delete_exports");
+        let del = MustgoSapConfig {
+            delete_exports: true,
+            ..keep
+        };
+        finish_vt22(&del, ExportOutcome::File(f.clone())).unwrap();
+        assert!(!f.exists());
+    }
+
+    #[test]
+    fn add_del_vt11_has_no_monday_rule() {
+        let cfg = MustgoSapConfig::default();
+        let t = export_target(
+            &cfg,
+            "VT11",
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 3)
+                .unwrap()
+                .and_hms_opt(8, 0, 0)
+                .unwrap(),
+        );
+        let day = RunDate::single(chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap());
+        let p = inv_vt11_params(&cfg, &day, "V1", "L1", t);
+        assert!(!p.monday_include_sunday);
+        assert_eq!(p.sap_variant_name.as_deref(), Some("V1"));
+        assert_eq!(p.layout_row.as_deref(), Some("L1"));
     }
 
     #[test]

@@ -324,6 +324,21 @@ pub const VT11_INV_ALIASES: &[(&str, &str)] = &[
     ("description", "descripof_shipment"),
     ("fa_tracking_id", "forwarding_agent_tracking_id"),
 ];
+/// VT11 list layout of `add_del` (`btn_5_7`: Shipment, TPPt, S, AcLdST, ServcAgent, Seal Number 2,
+/// Trailer Number, ShpCmplDte, TimeTrPr, ActShipEnd, AcShET): short list titles -> the sanitised
+/// titles of the macro sheet (`Ov.transport status`, `Act.load.start time`, ...). `Seal Number 2`
+/// and `Trailer Number` already sanitise to the canonical names.
+pub const VT11_ADD_DEL_ALIASES: &[(&str, &str)] = &[
+    ("shipment", "shipment_number"),
+    ("tppt", "transportplanningpt"),
+    ("s", "ovtransport_status"),
+    ("acldst", "actloadstart_time"),
+    ("servcagent", "service_agent"),
+    ("shpcmpldte", "actshpmtcmpletdate"),
+    ("timetrpr", "acttransproctime"),
+    ("actshipend", "actualshipmentend"),
+    ("acshet", "actshipmnt_end_time"),
+];
 pub const VL06O_ALIASES: &[(&str, &str)] = &[
     ("shipto", "shipto_party"),
     ("gm", "total_gds_mvt_stat"),
@@ -397,7 +412,7 @@ pub const LT23_ALIASES: &[(&str, &str)] = &[
     ("cs", "confirmation_status"),
 ];
 
-/// Load + rename in one go. `tcode` is `vt11`, `vt11_inv` (INV list layout), `vl06o`, `zmdesnr`,
+/// Load + rename in one go. `tcode` is `vt11`, `vt11_inv` (INV list layout), `vt11_add_del`, `vl06o`, `zmdesnr`,
 /// `lt23`, `zmdetpc`, `zvt11`, `nc_tsp` or `inb_tsp`.
 pub fn load_export_canonical(
     tcode: &str,
@@ -408,6 +423,7 @@ pub fn load_export_canonical(
     let aliases = match tcode {
         "vt11" => VT11_ALIASES,
         "vt11_inv" => VT11_INV_ALIASES,
+        "vt11_add_del" => VT11_ADD_DEL_ALIASES,
         "vl06o" => VL06O_ALIASES,
         "zmdesnr" => ZMDESNR_ALIASES,
         "lt23" => LT23_ALIASES,

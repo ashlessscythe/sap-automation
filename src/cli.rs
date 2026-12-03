@@ -1096,6 +1096,24 @@ mod rname_tests {
     }
 
     #[test]
+    fn add_del_accepts_single_range_week_and_loop() {
+        for date in ["2026-12-01", "2026-11-24..2026-11-30", "WK48/2026"] {
+            let arg = format!("--run-date={date}");
+            let o = ov(&["--rname=add_del", &arg]).unwrap();
+            assert_eq!(o.rname.as_deref(), Some("add_del"));
+        }
+        let o = ov(&[
+            "--rname=add_del",
+            "--run-date=WK48/2026",
+            "--loop",
+            "--merge",
+        ])
+        .unwrap();
+        assert!(o.iterate_loop && o.merge);
+        assert!(crate::abc::dispatch::check_report("add_del").is_ok());
+    }
+
+    #[test]
     fn inb_tsp_accepts_single_range_week_and_loop() {
         for date in ["2026-12-01", "2026-11-24..2026-11-30", "WK48/2026"] {
             let arg = format!("--run-date={date}");

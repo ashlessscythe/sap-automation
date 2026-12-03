@@ -59,6 +59,10 @@ pub enum Step {
     ZmdesnrUserActivityInfo,
     /// inb_tsp: parent / plant / storage location filters, sort + dedup (`orig`, `filtered`) + pivot.
     FilterInbTsp,
+    /// VT22 change documents for the shipments of the ZVT11 list (add_del), then `vt22_changes`.
+    Vt22Changes,
+    /// add_del: format `zvt11` (sort, dedup, `date`, `pallets`), merge ZMDETPC, `pallets` rule.
+    BuildZvt11,
     /// Write output tables.
     Save,
 }
@@ -211,8 +215,27 @@ pub const INB_TSP: ReportDef = ReportDef {
     output_tables: &["orig", "filtered", "pivot"],
 };
 
+/// `add_del` (spec 5.18; owner decisions in `docs/private/add_del_notes.md`): VT11 -> VL06O (item
+/// view, layout `pallets`, kept as exported) -> ZVT11 Closed for its deliveries -> VT22 changes
+/// for the ZVT11 shipments -> ZMDETPC for the ZVT11 deliveries -> `zvt11` formatting + merge ->
+/// long pivot date x plant (sum of `total`). No prerequisites.
+pub const ADD_DEL: ReportDef = ReportDef {
+    name: "add_del",
+    folder: "ABC",
+    steps: &[
+        Step::Vt11,
+        Step::Vl06o,
+        Step::Zvt11Closed,
+        Step::Vt22Changes,
+        Step::Zmdetpc,
+        Step::BuildZvt11,
+        Step::Save,
+    ],
+    output_tables: &["zvt11", "vl06o", "vt22", "vt11", "pivot"],
+};
+
 const REPORTS: &[ReportDef] = &[
-    MUSTGO, XDOCK, TOYOTA, MISC, K2XX, RELABEL, REPACK, NC_TSP, INB_TSP,
+    MUSTGO, XDOCK, TOYOTA, MISC, K2XX, RELABEL, REPACK, NC_TSP, INB_TSP, ADD_DEL,
 ];
 
 /// Case-insensitive lookup by rName.
@@ -473,6 +496,39 @@ mod tests {
         .iter()
         .collect();
         assert_eq!(p, expect);
+    }
+
+    #[test]
+    fn add_del_output_path_and_chain() {
+        let def = find_report("ADD_DEL").expect("registered");
+        assert_eq!(def.folder, "ABC");
+        assert_eq!(chain("add_del"), ["add_del"]);
+        assert!(prerequisites("add_del").is_empty());
+        assert_eq!(
+            tables("add_del"),
+            ["zvt11", "vl06o", "vt22", "vt11", "pivot"]
+        );
+        let run = RunDate::single(d(2026, 11, 30));
+        let p = output_path(Path::new("R"), def, d(2026, 12, 1), &run, "zvt11");
+        let expect: PathBuf = [
+            "R",
+            "ABC",
+            "2026-12-01",
+            "add_del",
+            "11-30-2026_ADD_DEL_ZVT11.tsv",
+        ]
+        .iter()
+        .collect();
+        assert_eq!(p, expect);
+        let wk = RunDate {
+            date1: d(2026, 11, 22),
+            date2: Some(d(2026, 11, 28)),
+        };
+        assert!(
+            workbook_path(Path::new("R"), def, d(2026, 12, 1), &wk).ends_with("WK_48_ADD_DEL.xlsx")
+        );
+        assert!(merged_path(Path::new("R"), def, d(2026, 12, 1), &wk)
+            .ends_with("WK_48_ADD_DEL_MERGED.xlsx"));
     }
 
     #[test]

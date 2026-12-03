@@ -58,6 +58,7 @@ mod vl06o_delivery_module;
 mod vl06o_module;
 mod vt11;
 mod vt11_module;
+mod vt22;
 mod y_149;
 mod y_149_material;
 mod y_149_material_module;

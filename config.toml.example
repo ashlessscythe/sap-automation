@@ -144,6 +144,18 @@ zvt11_variant = "ZVT11_K2XX_VARIANT"
 zvt11_layout = "ZVT11_K2XX_LAYOUT"
 zmdetpc_variant = "ZMDETPC_VARIANT"
 
+[abc.add_del]                      # VT11 -> VL06O -> ZVT11 Closed -> VT22 -> ZMDETPC; no ZMDESNR layout section needed
+vt11_variant = "VT11_ADD_DEL_VARIANT"
+vt11_layout = "VT11_ADD_DEL_LAYOUT"
+vl06o_variant = ""                 # optional; empty = no variant
+vl06o_layout = "VL06O_ADD_DEL_LAYOUT"
+zvt11_variant = "ZVT11_ADD_DEL_VARIANT"
+zvt11_layout = "ZVT11_ADD_DEL_LAYOUT"
+zvt11_days = 100                   # ZVT11 Closed window: run date +- this many days
+vt22_variant = "VT22_ADD_DEL_VARIANT"            # VT22 gets no dates: the variant carries the selection window
+vt22_layout = "VT22_ADD_DEL_LAYOUT"        # saved VT22 layout (must exist in SAP)
+zmdetpc_variant = "ZMDETPC_VARIANT"
+
 [abc.relabel]
 zmdesnr_variant = "ZMDESNR_RELABEL_VARIANT"
 zmdesnr_layout = "ZMDESNR_RELABEL_LAYOUT"

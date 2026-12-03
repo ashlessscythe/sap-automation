@@ -1,0 +1,272 @@
+Changes in			Shipment Header
+Field:		Overall transportation status
+
+	Shipment number			Document Number	User		Date		Time	Transaction		Language Key
+	Table Name			Table description		Field Name		Field description			Change Ind.		Old value		New value
+
+	0024100007			3200000011	USR010		2026-11-05		18:17:50	VT10		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100007			3200000022	USR010		2026-11-05		18:32:57	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024100007			3200013079	USR025		2026-11-26		10:51:42	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100007			3200000033	USR010		2026-11-05		18:49:41	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		1
+
+	0024100007			3200000044	USR025		2026-11-06		05:53:29	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100007			3200000055	USR025		2026-11-06		05:53:44	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024100007			3200000066	USR015		2026-11-06		14:19:02	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		0
+
+	0024100007			3200000077	USR015		2026-11-06		15:04:44	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		0		2
+
+	0024100007			3200000088	USR015		2026-11-06		15:04:55	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		5
+
+	0024100007			3200000099	USR018		2026-11-06		17:46:37	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		5		6
+
+	0024100007			3200000110	USR013		2026-11-06		19:50:14	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		6		7
+
+	0024100007			3200013068	USR025		2026-11-26		10:51:11	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		4
+
+	0024100014			3200013486	USR031		2026-11-26		15:24:14	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100014			3200000121	USR015		2026-11-11		12:04:35	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100014			3200000132	USR015		2026-11-11		12:05:44	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024100014			3200000143	USR020		2026-11-12		07:21:58	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		0
+
+	0024100014			3200000154	USR020		2026-11-12		07:34:46	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		0		2
+
+	0024100014			3200000165	USR020		2026-11-12		07:34:57	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024100014			3200000176	USR018		2026-11-12		13:51:06	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		0
+
+	0024100014			3200000187	USR028		2026-11-12		14:59:08	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		0		1
+
+	0024100014			3200000198	USR015		2026-11-12		15:51:56	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100014			3200000209	USR015		2026-11-12		16:00:02	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		4
+
+	0024100021			3200000264	USR026		2026-11-13		19:27:19	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100021			3200000275	USR026		2026-11-13		19:28:07	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		7
+
+	0024100021			3200004730	USR025		2026-11-23		16:30:24	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		6
+
+	0024100021			3200006600	USR025		2026-11-24		05:54:31	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		6		7
+
+	0024100028			3200005962	USR020		2026-11-24		01:32:40	VT10		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100028			3200000286	USR012		2026-11-13		19:41:14	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		7
+
+	0024100028			3200000352	USR017		2026-11-14		12:37:09	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		4
+
+	0024100049			3200000363	USR012		2026-11-14		14:17:16	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		7
+
+	0024100049			3200000594	USR017		2026-11-18		11:06:54	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		4
+
+	0024100049			3200009878	USR018		2026-11-24		23:53:00	VT10		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100070			3200013167	USR031		2026-11-26		12:26:30	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100070			3200000429	USR028		2026-11-16		09:25:31	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		0
+
+	0024100070			3200000440	USR028		2026-11-16		09:26:12	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		0		1
+
+	0024100070			3200000451	USR013		2026-11-16		14:37:55	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100070			3200000462	USR013		2026-11-16		14:38:52	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024100070			3200000473	USR015		2026-11-17		08:56:00	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		4
+
+	0024100154			3200001837	USR009		2026-11-20		20:51:12	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100154			3200001848	USR009		2026-11-20		20:51:24	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		7
+
+	0024100154			3200011385	USR018		2026-11-25		13:45:56	VT10		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		4
+
+	0024100154			3200012265	USR018		2026-11-25		22:46:34	VT10		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100224			3200006017	USR020		2026-11-24		01:32:40	VT10		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100224			3200000792	USR012		2026-11-19		12:52:39	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		7
+
+	0024100224			3200001749	USR017		2026-11-20		19:14:56	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		4
+
+	0024100294			3200009922	USR018		2026-11-24		23:53:00	VT10		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100294			3200000825	USR012		2026-11-19		13:21:04	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		7
+
+	0024100294			3200001463	USR003		2026-11-20		16:08:16	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		3
+
+	0024100294			3200001474	USR003		2026-11-20		16:15:53	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		0
+
+	0024100294			3200001485	USR003		2026-11-20		16:17:15	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		0		7
+
+	0024100294			3200001683	USR017		2026-11-20		19:09:45	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		4
+
+	0024100294			3200008195	USR003		2026-11-24		14:37:03	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		3
+
+	0024100294			3200008206	USR003		2026-11-24		14:38:57	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		4
+
+	0024100294			3200008217	USR003		2026-11-24		14:39:05	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		3
+
+	0024100294			3200008261	USR003		2026-11-24		14:47:42	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		4
+
+	0024100469			3200005313	USR031		2026-11-23		19:12:40	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		6		7
+
+	0024100469			3200001287	USR025		2026-11-20		11:19:10	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		6
+
+	0024100476			3200001364	USR017		2026-11-20		15:26:27	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100476			3200001386	USR017		2026-11-20		15:26:35	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024100476			3200002849	USR017		2026-11-21		15:36:32	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		5
+
+	0024100476			3200003366	USR017		2026-11-23		08:52:21	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		5		6
+
+	0024100476			3200003520	USR017		2026-11-23		09:56:08	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		6		7
+
+	0024100791			3200006391	USR020		2026-11-24		05:17:46	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		5		7
+
+	0024100791			3200005401	USR010		2026-11-23		19:26:32	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100791			3200005445	USR010		2026-11-23		19:27:33	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024100791			3200005478	USR010		2026-11-23		19:28:27	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		1
+
+	0024100791			3200006116	USR020		2026-11-24		02:08:50	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		2
+
+	0024100791			3200006127	USR020		2026-11-24		02:08:59	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024100791			3200006347	USR020		2026-11-24		04:15:34	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		5
+
+	0024100945			3200009603	USR018		2026-11-24		22:29:34	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024100945			3200005368	USR027		2026-11-23		19:21:23	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		7
+
+	0024100945			3200008140	USR017		2026-11-24		14:31:33	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		4
+
+	0024101057			3200012595	USR018		2026-11-25		23:40:08	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		6		7
+
+	0024101057			3200003586	USR006		2026-11-23		10:18:49	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		0		2
+
+	0024101057			3200010692	USR024		2026-11-25		09:46:41	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		2		3
+
+	0024101057			3200010945	USR004		2026-11-25		11:39:18	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		7
+
+	0024101057			3200012001	USR018		2026-11-25		20:19:52	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		6
+
+	0024101085			3200003839	USR012		2026-11-23		12:39:39	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		7
+
+	0024101085			3200009955	USR018		2026-11-24		23:53:00	VT10		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024101085			3200008162	USR003		2026-11-24		14:33:22	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		3
+
+	0024101085			3200008173	USR003		2026-11-24		14:35:39	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		4
+
+	0024101085			3200008184	USR003		2026-11-24		14:36:35	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		4		7
+
+	0024101085			3200008943	USR017		2026-11-24		16:08:22	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		4
+
+	0024101197			3200006633	USR025		2026-11-24		05:56:10	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		6		7
+
+	0024101197			3200004400	USR025		2026-11-23		14:29:07	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		1		6
+
+	0024101288			3200004554	USR025		2026-11-23		15:07:33	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		6		7
+
+	0024102072			3200014399	USR025		2026-11-28		17:46:55	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		6		7
+
+	0024102072			3200014102	USR012		2026-11-28		10:52:31	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		3		7
+
+	0024102072			3200014344	USR025		2026-11-28		17:08:05	VT02N		EN		000
+	VTTK			Shipment Header		STTRG		Overall transportation status			U		7		6

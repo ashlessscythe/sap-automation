@@ -80,6 +80,9 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
             "plant",
             Measure::CountNonBlank("lm_serial_number"),
         ),
+        // add_del: the per-day pivot is long (date, plant, total); the weekly one sums the
+        // merged `zvt11` rows (no `export_date`, so the ISO `run_date` rows are used).
+        "add_del" => s("zvt11", "plant", Measure::Sum("total")),
         _ => None,
     }
 }

@@ -59,6 +59,18 @@
 //! dedup_seconds = 60
 //! drop_nonblank_parent = true        # keep only rows with a blank parent serial
 //!
+//! [abc.add_del]                     # variants and layouts of the add_del report (placeholders below; real names only in config.toml)
+//! vt11_variant = "VT11_ADD_DEL_VARIANT"
+//! vt11_layout = "VT11_ADD_DEL_LAYOUT"
+//! vl06o_variant = ""              # optional; empty = no variant
+//! vl06o_layout = "VL06O_ADD_DEL_LAYOUT"
+//! zvt11_variant = "ZVT11_ADD_DEL_VARIANT"
+//! zvt11_layout = "ZVT11_ADD_DEL_LAYOUT"
+//! zvt11_days = 100                # ZVT11 Closed dates = run date -/+ this many days
+//! vt22_variant = "VT22_ADD_DEL_VARIANT"
+//! vt22_layout = "VT22_ADD_DEL_LAYOUT"
+//! zmdetpc_variant = "ZMDETPC_VARIANT"
+//!
 //! [abc.misc]                         # vt11_variant = "VT11_MISC_VARIANT", vt11_layout, vl06o_layout = "VL06O_INV_LAYOUT"
 //! ship_point_marker = "PLACEHOLDER_SP"  # shipping points containing this text are replaced by the ship-to "(...)"
 //!
@@ -79,6 +91,7 @@
 #![allow(dead_code)]
 
 use super::adapters::{MustgoSapConfig, RealSapSteps};
+use super::add_del_runner::{run_add_del, AddDelSelection, AddDelSummary};
 use super::inb_tsp::InbTspRules;
 use super::inb_tsp_runner::{run_inb_tsp, InbTspSelection, InbTspSummary};
 use super::inv_runner::{run_misc, run_toyota, run_xdock, InvSelection, InvSummary};
@@ -664,6 +677,74 @@ pub fn inb_tsp_summary_lines(name: &str, date: &RunDate, s: &InbTspSummary) -> V
     v
 }
 
+/// Effective settings of an `add_del` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedAddDel {
+    /// Export/session settings shared with `mustgo` (its VT11/ZMDESNR/LT23 names are unused).
+    pub cfg: MustgoSapConfig,
+    pub sel: AddDelSelection,
+    /// Root of the outputs (`<reports_dir>\ABC\<today>\add_del\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// CLI > `[abc.add_del]` > `[global]` > defaults (neutral placeholders). A negative `zvt11_days`
+/// is ignored.
+pub fn resolve_add_del(input: &ResolveInput) -> ResolvedAddDel {
+    let base = resolve_mustgo(input);
+    let d = AddDelSelection::default();
+    let sel = AddDelSelection {
+        vt11_variant: s(&input.section, "vt11_variant").unwrap_or(d.vt11_variant),
+        vt11_layout: s(&input.section, "vt11_layout").unwrap_or(d.vt11_layout),
+        vl06o_variant: s(&input.section, "vl06o_variant").unwrap_or(d.vl06o_variant),
+        vl06o_layout: s(&input.section, "vl06o_layout").unwrap_or(d.vl06o_layout),
+        zvt11_variant: s(&input.section, "zvt11_variant").unwrap_or(d.zvt11_variant),
+        zvt11_layout: s(&input.section, "zvt11_layout").unwrap_or(d.zvt11_layout),
+        zvt11_days: int(&input.section, "zvt11_days")
+            .filter(|n| *n >= 0)
+            .unwrap_or(d.zvt11_days),
+        vt22_variant: s(&input.section, "vt22_variant").unwrap_or(d.vt22_variant),
+        vt22_layout: s(&input.section, "vt22_layout").unwrap_or(d.vt22_layout),
+        zmdetpc_variant: s(&input.section, "zmdetpc_variant").unwrap_or(d.zmdetpc_variant),
+    };
+    ResolvedAddDel {
+        cfg: base.cfg,
+        sel,
+        reports_dir: base.reports_dir,
+    }
+}
+
+/// Resolve `add_del` from the CLI overrides and `config.toml` (section `[abc.add_del]`).
+pub fn resolve_add_del_from_environment() -> ResolvedAddDel {
+    resolve_add_del(&environment_input("add_del"))
+}
+
+/// Printable summary lines of a finished `add_del` run.
+pub fn add_del_summary_lines(name: &str, s: &AddDelSummary) -> Vec<String> {
+    let mut v = vec![
+        format!("{name} finished (date {})", s.export_date),
+        format!(
+            "  shipments {}, deliveries {}, zvt11 shipments {} / deliveries {}, zmdetpc rows {} ({} zvt11 rows without one)",
+            s.shipments,
+            s.deliveries,
+            s.zvt11_shipments,
+            s.zvt11_deliveries,
+            s.zmdetpc_rows,
+            s.without_zmdetpc
+        ),
+        format!(
+            "  rows: zvt11 {}, vl06o {}, vt22 {}, vt11 {}, pivot {} (total {})",
+            s.zvt11_rows, s.vl06o_rows, s.vt22_rows, s.vt11_rows, s.pivot_rows, s.total
+        ),
+    ];
+    if s.zvt11_empty {
+        v.push("  WARNING: ZVT11 returned no data (VT22 and ZMDETPC skipped)".to_string());
+    } else if s.vt22_empty {
+        v.push("  WARNING: VT22 returned no changes (vt22 is header-only)".to_string());
+    }
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
 /// Resolve from the CLI overrides and `config.toml` (caller layer: this reads the config).
 pub fn resolve_from_environment() -> ResolvedMustgo {
     resolve_mustgo(&environment_input("mustgo"))
@@ -721,6 +802,7 @@ pub fn reports_dir_for(name: &str) -> PathBuf {
 pub fn runnable_reports() -> &'static [&'static str] {
     &[
         "mustgo", "xdock", "toyota", "misc", "k2xx", "relabel", "repack", "nc_tsp", "inb_tsp",
+        "add_del",
     ]
 }
 
@@ -924,6 +1006,17 @@ pub fn run_report_on(
             run_inb_tsp(&mut steps, date, &resolved.sel, &out)
                 .map(|s| (inb_tsp_summary_lines(name, date, &s), s.outputs))
         }),
+        "add_del" => {
+            let resolved = resolve_add_del_from_environment();
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_add_del(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (add_del_summary_lines(name, &s), s.outputs))
+        }
         other => Err(anyhow!("no runner for '{other}'")),
     };
     match result {
@@ -1193,6 +1286,82 @@ mod tests {
             "[layouts.ZMDESNR.u_activity]\ncolumns = {columns}\n"
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn add_del_defaults_precedence_and_summary() {
+        let d = AddDelSelection::default();
+        let r = resolve_add_del(&ResolveInput::default());
+        assert_eq!(r.sel, d);
+        assert_eq!(r.sel.vt11_variant, "VT11_ADD_DEL_VARIANT");
+        assert_eq!(r.sel.vl06o_variant, "");
+        assert_eq!(r.sel.zvt11_days, 100);
+        assert_eq!(r.sel.vt22_layout, "VT22_ADD_DEL_LAYOUT");
+        let r = resolve_add_del(&ResolveInput {
+            cli_reports_dir: Some("C:/cli".into()),
+            global_reports_dir: Some("C:/global".into()),
+            section: section(
+                "vt11_variant = \"V1\"\nvt11_layout = \"L1\"\nvl06o_variant = \"V2\"\nvl06o_layout = \"L2\"\nzvt11_variant = \"V3\"\nzvt11_layout = \"L3\"\nzvt11_days = 7\nvt22_variant = \"V4\"\nvt22_layout = \"L4\"\nzmdetpc_variant = \"V5\"",
+            ),
+            ..ResolveInput::default()
+        });
+        assert_eq!(
+            r.sel,
+            AddDelSelection {
+                vt11_variant: "V1".into(),
+                vt11_layout: "L1".into(),
+                vl06o_variant: "V2".into(),
+                vl06o_layout: "L2".into(),
+                zvt11_variant: "V3".into(),
+                zvt11_layout: "L3".into(),
+                zvt11_days: 7,
+                vt22_variant: "V4".into(),
+                vt22_layout: "L4".into(),
+                zmdetpc_variant: "V5".into(),
+            }
+        );
+        assert_eq!(r.reports_dir, PathBuf::from("C:/cli"));
+        // [global] reports dir without a CLI one; a negative day count is ignored
+        let r = resolve_add_del(&ResolveInput {
+            global_reports_dir: Some("C:/global".into()),
+            section: section("zvt11_days = -3"),
+            ..ResolveInput::default()
+        });
+        assert_eq!(r.reports_dir, PathBuf::from("C:/global"));
+        assert_eq!(r.sel.zvt11_days, 100);
+        assert_eq!(check_report("ADD_DEL").unwrap(), "add_del");
+        assert!(runnable_reports().contains(&"add_del"));
+
+        let sum = AddDelSummary {
+            export_date: "WK_48".into(),
+            shipments: 5,
+            deliveries: 9,
+            zvt11_rows: 8,
+            total: "8".into(),
+            outputs: vec![PathBuf::from("x.tsv")],
+            ..AddDelSummary::default()
+        };
+        let lines = add_del_summary_lines("add_del", &sum);
+        assert!(lines[0].contains("WK_48"));
+        assert!(lines
+            .iter()
+            .any(|l| l.contains("zvt11 8") && l.contains("total 8")));
+        assert!(lines.last().unwrap().contains("x.tsv"));
+        assert!(!lines.iter().any(|l| l.contains("WARNING")));
+        let warn = AddDelSummary {
+            zvt11_empty: true,
+            ..sum.clone()
+        };
+        assert!(add_del_summary_lines("add_del", &warn)
+            .iter()
+            .any(|l| l.contains("ZVT11 returned no data")));
+        let warn = AddDelSummary {
+            vt22_empty: true,
+            ..sum
+        };
+        assert!(add_del_summary_lines("add_del", &warn)
+            .iter()
+            .any(|l| l.contains("VT22 returned no changes")));
     }
 
     #[test]

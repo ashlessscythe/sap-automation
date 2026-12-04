@@ -1867,6 +1867,7 @@ dependencies = [
  "tracing",
  "windows",
  "windows-sys",
+ "zip",
 ]
 
 [[package]]

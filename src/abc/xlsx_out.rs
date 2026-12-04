@@ -1,4 +1,5 @@
-//! xlsx output for the ABC reports: one worksheet per table (bold, frozen header row).
+//! xlsx output for the ABC reports: one worksheet per table (bold, frozen header row, columns
+//! autofitted).
 //! TSV stays the canonical output; the workbook is an additive convenience (plan decision 6).
 #![allow(dead_code)]
 
@@ -12,6 +13,10 @@ use std::path::{Path, PathBuf};
 
 /// Excel sheet-name limit.
 const MAX_SHEET_NAME: usize = 31;
+
+/// Widest an autofitted column may get, in pixels (about 80 characters): one very long text cell
+/// (e.g. a description) must not push the other columns off the screen.
+const AUTOFIT_MAX_PIXELS: u32 = 600;
 
 /// Excel-safe sheet name: forbidden `[]:*?/\` removed, leading/trailing `'` trimmed, at most
 /// 31 characters, never empty.
@@ -129,6 +134,9 @@ fn build(sheets: &[(&str, &Table)]) -> Result<Workbook> {
         }
         ws.set_freeze_panes(1, 0)
             .map_err(|e| anyhow!("sheet '{name}': {e}"))?;
+        // always: every workbook (single run, merged, rebuilt offline) comes out autofitted
+        ws.set_autofit_max_width(AUTOFIT_MAX_PIXELS);
+        ws.autofit();
     }
     Ok(wb)
 }
@@ -262,6 +270,59 @@ mod tests {
             r2.get((1, 0)),
             Some(Data::Float(_)) | Some(Data::Int(_))
         ));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// `<col min max width ...>` widths of `xl/worksheets/<sheet>.xml` as (min, width).
+    fn col_widths(path: &Path, sheet_xml: &str) -> Vec<(u32, f64)> {
+        use std::io::Read;
+        let f = std::fs::File::open(path).unwrap();
+        let mut z = zip::ZipArchive::new(f).unwrap();
+        let mut xml = String::new();
+        z.by_name(sheet_xml)
+            .unwrap()
+            .read_to_string(&mut xml)
+            .unwrap();
+        let attr = |tag: &str, name: &str| -> Option<String> {
+            let k = format!("{name}=\"");
+            let i = tag.find(&k)? + k.len();
+            Some(tag[i..i + tag[i..].find('"')?].to_string())
+        };
+        xml.split("<col ")
+            .skip(1)
+            .map(|c| {
+                (
+                    attr(c, "min").unwrap().parse().unwrap(),
+                    attr(c, "width").unwrap().parse().unwrap(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_sheet_is_autofitted_with_a_cap() {
+        let dir = std::env::temp_dir().join(format!("xlsx_autofit_{}", std::process::id()));
+        let path = dir.join("fit.xlsx");
+        let long = "x".repeat(400);
+        let a = Table::new(
+            "a",
+            s(&["id", "name", "note"]),
+            vec![
+                s(&["1", "Short", "ok"]),
+                s(&["2", "A much longer customer name", &long]),
+            ],
+        );
+        let b = Table::new("b", s(&["k"]), vec![s(&["v"])]);
+        write_workbook(&path, &[("a", &a), ("b", &b)]).unwrap();
+        for sheet in ["xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"] {
+            assert!(!col_widths(&path, sheet).is_empty(), "{sheet} has widths");
+        }
+        let w = col_widths(&path, "xl/worksheets/sheet1.xml");
+        let width = |col: u32| w.iter().find(|(m, _)| *m == col).map(|(_, x)| *x).unwrap();
+        // the longer text gets the wider column, the 400-character cell is capped
+        assert!(width(2) > width(1), "{w:?}");
+        assert!(width(3) > width(2), "{w:?}");
+        assert!(width(3) < 100.0, "capped: {w:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

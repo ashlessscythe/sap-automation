@@ -25,6 +25,8 @@ path = "examples/keep_awake_demo.rs"
 assert_cmd = "2"
 predicates = "3"
 tempfile = "3"
+# reads the sheet XML of a written workbook (column widths in xlsx_out tests); already in Cargo.lock via calamine
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
 [dependencies]
 windows = { version = "0.52.0", features = [ "Win32_System_Com", "Win32_Foundation", "Win32_System_Ole", "Win32_System_Variant", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse" ] }

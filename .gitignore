@@ -3,7 +3,7 @@
 /samples
 *.csv
 config.toml
-config.toml.bk
+config.toml.bk*
 .vscode/settings.json
 
 # local data bundles

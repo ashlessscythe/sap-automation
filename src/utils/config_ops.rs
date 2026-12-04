@@ -758,21 +758,11 @@ impl SapConfig {
                 })
                 .unwrap_or_default();
 
-            // Add preserved sections to the content
+            // Add preserved sections to the content (nested tables get their own
+            // `[a.b.c]` headers instead of one inline `{ ... }` value).
             for key in preserved_keys {
-                if let Some(section) = raw_config.get(key) {
-                    if let Some(table) = section.as_table() {
-                        content.push_str(&format!("[{key}]\n"));
-                        for (k, v) in table {
-                            if let Some(val_str) = v.as_str() {
-                                content.push_str(&format!("{k} = \"{val_str}\"\n"));
-                            } else {
-                                // For non-string values, use the TOML representation
-                                content.push_str(&format!("{k} = {v}\n"));
-                            }
-                        }
-                        content.push('\n');
-                    }
+                if let Some(table) = raw_config.get(key).and_then(|v| v.as_table()) {
+                    write_preserved_table(&mut content, key, table);
                 }
             }
         }
@@ -1352,8 +1342,88 @@ pub fn handle_configure_reports_dir() -> Result<()> {
     Ok(())
 }
 
+/// Writes `table` as `[path]` followed by its scalar/array keys, then recurses into
+/// sub-tables (`[path.sub]`) and arrays of tables (`[[path.key]]`), so a preserved section
+/// keeps the section style of a hand-written config instead of inline tables.
+fn write_preserved_table(content: &mut String, path: &str, table: &toml::value::Table) {
+    let is_table_array = |v: &toml::Value| {
+        v.as_array()
+            .is_some_and(|a| !a.is_empty() && a.iter().all(|x| x.is_table()))
+    };
+    let has_plain = table.values().any(|v| !v.is_table() && !is_table_array(v));
+    let only_subtables = table.values().all(|v| v.is_table() || is_table_array(v));
+    if has_plain || !only_subtables || table.is_empty() {
+        content.push_str(&format!(
+            "[{path}]
+"
+        ));
+        for (k, v) in table {
+            if !v.is_table() && !is_table_array(v) {
+                content.push_str(&format!(
+                    "{k} = {v}
+"
+                ));
+            }
+        }
+        content.push('\n');
+    }
+    for (k, v) in table {
+        if let Some(sub) = v.as_table() {
+            write_preserved_table(content, &format!("{path}.{k}"), sub);
+        } else if is_table_array(v) {
+            for item in v.as_array().into_iter().flatten() {
+                if let Some(t) = item.as_table() {
+                    content.push_str(&format!(
+                        "[[{path}.{k}]]
+"
+                    ));
+                    for (ik, iv) in t {
+                        content.push_str(&format!(
+                            "{ik} = {iv}
+"
+                        ));
+                    }
+                    content.push('\n');
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn preserved_sections_are_written_with_table_headers_not_inline_tables() {
+        let raw: toml::Value = toml::from_str(
+            "[abc.xdock]
+vt11_variant = \"V\"
+list = [\"a\", \"b\"]
+
+[layouts.VL06O.inv]
+columns = [\"x\"]
+view = \"item\"
+
+[[abc.relabel.four_label_rules]]
+customer = \"C*\"
+",
+        )
+        .unwrap();
+        let mut out = String::new();
+        for (k, v) in raw.as_table().unwrap() {
+            write_preserved_table(&mut out, k, v.as_table().unwrap());
+        }
+        assert!(
+            !out.contains("= {"),
+            "inline table in:
+{out}"
+        );
+        assert!(out.contains("[abc.xdock]") && out.contains("[layouts.VL06O.inv]"));
+        assert!(out.contains("[[abc.relabel.four_label_rules]]"));
+        let back: toml::Value = toml::from_str(&out).unwrap();
+        assert_eq!(back, raw);
+    }
+
     use super::*;
 
     #[test]

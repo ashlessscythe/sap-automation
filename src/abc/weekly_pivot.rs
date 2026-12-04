@@ -11,7 +11,7 @@
 //! - Plants: distinct trimmed values, case-insensitive then ordinal ascending; a blank plant is
 //!   the `(blank)` column, last (same convention as the per-day pivots, see `inv::pivot_sum`).
 //! - Cells inside the grid with no rows are `0`.
-//! - Per rName: `weekly_pivot_spec`; `None` for an rName without one (only `nc_masterpack`: it has no pivot, so its merge has no weekly sheet and notes "no weekly pivot defined").
+//! - Per rName: `weekly_pivot_spec`; `None` for an rName without one (only `nc_masterpack`: its `pivot` counts only the PAL rows of `ash`, which the plain measures here cannot express, so its merge has no weekly sheet and notes "no weekly pivot defined").
 #![allow(dead_code)]
 
 use super::inv::{fmt_num, parse_num, BLANK_LABEL};
@@ -83,7 +83,7 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
         // add_del: the per-day pivot is long (date, plant, total); the weekly one sums the
         // merged `zvt11` rows (no `export_date`, so the ISO `run_date` rows are used).
         "add_del" => s("zvt11", "plant", Measure::Sum("total")),
-        // nc_masterpack writes no pivot: no weekly sheet either.
+        // nc_masterpack: its pivot is filtered to stat_2 = PAL, no plain weekly measure fits: no weekly sheet.
         "nc_masterpack" => None,
         _ => None,
     }

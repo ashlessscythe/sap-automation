@@ -12,7 +12,10 @@
 //! * `ash` gets `stat_2` (status of the serial in `pal`, missing `-`) at position 6, THEN `stat_1`
 //!   (status of the serial in `tsp`, missing `-`) at position 5.
 //!
-//! Row order = export order (no sorting, no dedup). No pivot. Site values come from
+//! * `pivot` (owner addition, the macro writes none): long form over `ash` rows whose `stat_2` is
+//!   `PAL`: one row per `created_on` x `plant`, count of non-blank `serial_` (see `nc_tsp::pivot`).
+//!
+//! Row order = export order (no sorting, no dedup). Site values come from
 //! configuration (`NcMasterpackRules`); the statuses are structural constants.
 #![allow(dead_code)]
 
@@ -51,12 +54,13 @@ impl Default for NcMasterpackRules {
     }
 }
 
-/// The three output tables of one run, in output order `tsp`, `pal`, `ash`.
+/// The output tables of one run, in output order `tsp`, `pal`, `ash`, `pivot`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NcMasterpackTables {
     pub tsp: Table,
     pub pal: Table,
     pub ash: Table,
+    pub pivot: Table,
 }
 
 fn eq_ci(a: &str, b: &str) -> bool {
@@ -144,6 +148,18 @@ pub fn add_lookups(ash: &mut Table, tsp: &Table, pal: &Table) -> Result<()> {
     Ok(())
 }
 
+/// Long pivot over the `ash` rows with `stat_2` = `PAL`: `created_on`, `plant`, `count`.
+pub fn pivot_pal(ash: &Table) -> Result<Table> {
+    let c = ash.col("stat_2")?;
+    let rows = ash
+        .rows
+        .iter()
+        .filter(|r| eq_ci(&r[c], STATUS_PAL))
+        .cloned()
+        .collect();
+    super::nc_tsp::pivot(&Table::new("ash_pal", ash.headers.clone(), rows))
+}
+
 /// All stages over the three raw exports.
 pub fn build_tables(
     raw_tsp: &Table,
@@ -155,14 +171,20 @@ pub fn build_tables(
     let pal = filter_pal(raw_pal, rules)?;
     let mut ash = filter_main(raw_ash, STATUS_ASH, rules)?;
     add_lookups(&mut ash, &tsp, &pal)?;
-    Ok(NcMasterpackTables { tsp, pal, ash })
+    let pivot = pivot_pal(&ash)?;
+    Ok(NcMasterpackTables {
+        tsp,
+        pal,
+        ash,
+        pivot,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const H: [&str; 10] = [
+    const H: [&str; 11] = [
         "serial_",
         "pallet",
         "parent_serial_number",
@@ -173,11 +195,22 @@ mod tests {
         "warehouse_number",
         "gross_weight",
         "container",
+        "created_on",
     ];
 
     fn row(serial: &str, status: &str) -> Vec<String> {
         [
-            serial, "", "", "S1", status, "Cust", "PL1", "E01", "100.5", "C1",
+            serial,
+            "",
+            "",
+            "S1",
+            status,
+            "Cust",
+            "PL1",
+            "E01",
+            "100.5",
+            "C1",
+            "2026-11-30",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -268,6 +301,28 @@ mod tests {
     }
 
     #[test]
+    fn pivot_counts_only_pal_ash_rows_by_date_and_plant() {
+        let tsp = tbl(vec![row("A", "TSP")]);
+        let pal = tbl(vec![row("A", "PAL"), row("B", "PAL"), row("D", "PAL")]);
+        let mut e = row("E", "ASH");
+        e[10] = "2026-11-29".to_string();
+        let mut f = row("D", "ASH");
+        f[6] = "PL0".to_string();
+        let raw_ash = tbl(vec![
+            row("A", "ASH"),
+            row("B", "ASH"),
+            row("C", "ASH"),
+            e,
+            f,
+        ]);
+        let r = build_tables(&tsp, &raw_ash, &pal, &rules()).unwrap();
+        assert_eq!(r.pivot.headers, ["created_on", "plant", "count"]);
+        // C and E are not in pal (stat_2 = -), so only A, B (PL1) and D (PL0) count
+        let got: Vec<String> = r.pivot.rows.iter().map(|x| x.join("|")).collect();
+        assert_eq!(got, ["2026-11-30|PL0|1", "2026-11-30|PL1|2"]);
+    }
+
+    #[test]
     fn ash_lookup_columns_and_missing() {
         let tsp = tbl(vec![row("A", "TSP")]);
         let pal = tbl(vec![row("B", "PAL")]);
@@ -287,7 +342,8 @@ mod tests {
                 "plant",
                 "warehouse_number",
                 "gross_weight",
-                "container"
+                "container",
+                "created_on"
             ]
         );
         let got: Vec<String> = r

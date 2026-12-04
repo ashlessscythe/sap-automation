@@ -335,7 +335,7 @@ Weekly pivot on merge = `zvt11` by plant, sum of `total`. Not run against live S
 with the variants `tsp_variant`, `ash_variant` and `pal_variant` and the column titles of `[layouts.ZMDESNR.nc_mp]` applied on the fly (never saved; shared with `nc_tsp`).
 `tsp` and `ash` keep rows with pallet other than 1, plant not in `excluded_plants`, blank parent serial number, the required status, gross weight greater than
 `min_gross_weight`, the warehouse and a container not matching `excluded_containers`; `pal` keeps status `PAL` in the warehouse. `ash` gets two lookup columns, `stat_1`
-(from `tsp`) and `stat_2` (from `pal`), `-` when there is no match. No pivot is written (the macro has none) and no weekly pivot sheet. No data, an empty export, a missing
+(from `tsp`) and `stat_2` (from `pal`), `-` when there is no match. A long `pivot` (`created_on`, `plant`, `count` of `serial_`) is written over the `ash` rows whose `stat_2` is `PAL` (added on the owner's request, the macro has none); there is no weekly pivot sheet. No data, an empty export, a missing
 column or an error in any of the three exports stops the run and writes nothing. The text export truncates `Delivery` in the `pal` list (7 characters), so `delivery` is not reliable there.
 Not run against live SAP yet (the tab-7 step is the one `nc_tsp` ran live).
 
@@ -379,7 +379,7 @@ non-zero before SAP is touched (clap errors exit with 2).
   one column per plant, `Grand Total`; count of `lm_serial_number`; `(blank)` last).
 * Outputs `nc_tsp`: `<reports_dir>\ABC\<today yyyy-mm-dd>\nc_tsp\<date>_NC_TSP_ORIG.tsv`, `..._TSP.tsv`, `..._MAIN.tsv`, `..._PIVOT.tsv`
   (`created_on`, `plant`, `count`; long form, blank plant `(blank)` last). `<date>` is `MM-DD-YYYY` or `WK_<n>` for a range.
-* Outputs `nc_masterpack`: `<reports_dir>\ABC\<today yyyy-mm-dd>\nc_masterpack\<date>_NC_MASTERPACK_TSP.tsv`, `..._PAL.tsv`, `..._ASH.tsv` (no pivot).
+* Outputs `nc_masterpack`: `<reports_dir>\ABC\<today yyyy-mm-dd>\nc_masterpack\<date>_NC_MASTERPACK_TSP.tsv`, `..._PAL.tsv`, `..._ASH.tsv`, `..._PIVOT.tsv`.
 * Outputs `inb_tsp`: `<reports_dir>\ABC\<today yyyy-mm-dd>\inb_tsp\<date>_INB_TSP_ORIG.tsv`, `..._FILTERED.tsv`, `..._PIVOT.tsv`
   (`created_on`, then one column per plant; wide).
 * Temporary SAP exports (text with tabs, forced): `<reports_dir>\<TCODE>\<yyyymmddhhmmss>_<TCODE>.txt`; deleted after a

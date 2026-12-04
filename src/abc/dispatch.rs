@@ -51,7 +51,7 @@
 //! warehouse = "E01"                  # warehouse number of the kept rows
 //! excluded_containers = ["KC*"]      # container patterns (* and ?) dropped by the first filter
 //!
-//! [abc.nc_masterpack]                # needs [layouts.ZMDESNR.nc_mp]; three ZMDESNR exports (one SAP run per variant), tables tsp / pal / ash, no pivot
+//! [abc.nc_masterpack]                # needs [layouts.ZMDESNR.nc_mp]; three ZMDESNR exports (one SAP run per variant), tables tsp / pal / ash / pivot (ash rows with stat_2 = PAL)
 //! tsp_variant = "ZMDESNR_NC_MP_TSP_VARIANT"
 //! ash_variant = "ZMDESNR_NC_MP_ASH_VARIANT"
 //! pal_variant = "ZMDESNR_NC_MP_PAL_VARIANT"
@@ -655,8 +655,14 @@ pub fn nc_masterpack_summary_lines(
     let mut v = vec![
         format!("{name} finished (date {range})"),
         format!(
-            "  rows: exports tsp {} / ash {} / pal {}, tables tsp {}, pal {}, ash {}",
-            s.raw_tsp_rows, s.raw_ash_rows, s.raw_pal_rows, s.tsp_rows, s.pal_rows, s.ash_rows
+            "  rows: exports tsp {} / ash {} / pal {}, tables tsp {}, pal {}, ash {}, pivot {}",
+            s.raw_tsp_rows,
+            s.raw_ash_rows,
+            s.raw_pal_rows,
+            s.tsp_rows,
+            s.pal_rows,
+            s.ash_rows,
+            s.pivot_rows
         ),
     ];
     v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
@@ -1476,6 +1482,7 @@ mod tests {
             tsp_rows: 4,
             pal_rows: 3,
             ash_rows: 2,
+            pivot_rows: 1,
         };
         let one = nc_masterpack_summary_lines("nc_masterpack", &RunDate::single(day(30)), &sum);
         assert!(one[0].contains("2026-11-30") && !one[0].contains(".."));

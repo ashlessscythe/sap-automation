@@ -3,7 +3,7 @@
 //!
 //! Flow: the ZMDESNR user-activity report (tab 7, radial Report, layout `nc_mp` on the fly) three
 //! times for the run date (a range is ONE SAP run per variant): variant `tsp`, `ash`, `pal` ->
-//! `tsp`, `pal`, `ash` tables. No pivot.
+//! `tsp`, `pal`, `ash` tables plus a long `pivot` (created_on x plant, count of `serial_`, `ash` rows with `stat_2` = PAL).
 //!
 //! All-or-nothing: a SAP no-data, a step error, an export without any data row or a missing
 //! column in ANY of the three exports stops the run before anything is written. A table that is
@@ -29,7 +29,7 @@ pub const DEFAULT_PAL_VARIANT: &str = "ZMDESNR_NC_MP_PAL_VARIANT";
 
 /// Columns of the `tsp` / `ash` exports (`filter_main`) and of the `pal` export (`filter_pal` +
 /// the `ash` lookups, which also use `serial_`).
-const REQUIRED_MAIN: [&str; 8] = [
+const REQUIRED_MAIN: [&str; 9] = [
     "serial_",
     "pallet",
     "parent_serial_number",
@@ -38,6 +38,7 @@ const REQUIRED_MAIN: [&str; 8] = [
     "warehouse_number",
     "gross_weight",
     "container",
+    "created_on",
 ];
 const REQUIRED_PAL: [&str; 3] = ["serial_", "status", "warehouse_number"];
 
@@ -80,7 +81,7 @@ impl Default for NcMasterpackSelection {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NcMasterpackSummary {
-    /// `tsp`, `pal`, `ash` files (plus the workbook when xlsx output is on).
+    /// `tsp`, `pal`, `ash`, `pivot` files (plus the workbook when xlsx output is on).
     pub outputs: Vec<PathBuf>,
     /// Data rows of the three exports (the `*` totals row not counted).
     pub raw_tsp_rows: usize,
@@ -89,6 +90,7 @@ pub struct NcMasterpackSummary {
     pub tsp_rows: usize,
     pub pal_rows: usize,
     pub ash_rows: usize,
+    pub pivot_rows: usize,
 }
 
 fn log(msg: &str) {
@@ -191,7 +193,12 @@ pub fn run_nc_masterpack(
         log("note: a table is empty after filtering, header-only files are written");
     }
 
-    let tables: Vec<(&str, &Table)> = vec![("tsp", &t.tsp), ("pal", &t.pal), ("ash", &t.ash)];
+    let tables: Vec<(&str, &Table)> = vec![
+        ("tsp", &t.tsp),
+        ("pal", &t.pal),
+        ("ash", &t.ash),
+        ("pivot", &t.pivot),
+    ];
     let outputs =
         write_outputs(&NC_MASTERPACK, out, date, &tables).context("nc_masterpack step 'save'")?;
     for p in &outputs {
@@ -206,5 +213,6 @@ pub fn run_nc_masterpack(
         tsp_rows: t.tsp.nrows(),
         pal_rows: t.pal.nrows(),
         ash_rows: t.ash.nrows(),
+        pivot_rows: t.pivot.nrows(),
     })
 }

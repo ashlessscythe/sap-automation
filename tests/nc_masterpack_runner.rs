@@ -150,7 +150,7 @@ fn file(dir: &Path, day: u32, table: &str) -> std::path::PathBuf {
 }
 
 fn written(dir: &Path, day: u32) -> usize {
-    ["tsp", "pal", "ash"]
+    ["tsp", "pal", "ash", "pivot"]
         .iter()
         .filter(|t| file(dir, day, t).exists())
         .count()
@@ -183,7 +183,7 @@ fn happy_path_writes_three_tables_in_order() {
         .all(|c| (c.0, c.1) == (d(24), d(30)) && c.3 == ["Serial #", "Status"]));
     assert_eq!((s.raw_tsp_rows, s.raw_ash_rows, s.raw_pal_rows), (3, 3, 3));
     assert_eq!((s.tsp_rows, s.pal_rows, s.ash_rows), (1, 2, 3));
-    assert_eq!(s.outputs.len(), 3);
+    assert_eq!(s.outputs.len(), 4);
     let names: Vec<String> = s
         .outputs
         .iter()
@@ -192,6 +192,7 @@ fn happy_path_writes_three_tables_in_order() {
     assert!(names[0].ends_with("_NC_MASTERPACK_TSP.tsv"), "{names:?}");
     assert!(names[1].ends_with("_NC_MASTERPACK_PAL.tsv"), "{names:?}");
     assert!(names[2].ends_with("_NC_MASTERPACK_ASH.tsv"), "{names:?}");
+    assert!(names[3].ends_with("_NC_MASTERPACK_PIVOT.tsv"), "{names:?}");
     assert!(s.outputs.iter().all(|p| p.is_file()));
 }
 
@@ -266,7 +267,7 @@ fn tables_empty_after_filtering_are_valid_header_only_files() {
     let run = RunDate::single(d(30));
     let s = run_nc_masterpack(&mut Light, &run, &sel(), &out(tmp.path())).unwrap();
     assert_eq!((s.tsp_rows, s.pal_rows, s.ash_rows), (0, 0, 0));
-    assert_eq!(written(tmp.path(), 30), 3);
+    assert_eq!(written(tmp.path(), 30), 4);
     let tsp = read(tmp.path(), 30, "tsp");
     assert_eq!(tsp.nrows(), 0);
     assert!(tsp.headers.contains(&"serial_".to_string()));
@@ -292,9 +293,9 @@ fn merge_concatenates_the_three_tables_without_a_weekly_sheet() {
     let m = merge_report(tmp.path(), def, d(12), &range, &range.days()).unwrap();
     assert_eq!(m.days_merged, [d(2), d(3)]);
     let names: Vec<&str> = m.tables.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["tsp", "pal", "ash"]);
+    assert_eq!(names, ["tsp", "pal", "ash", "pivot"]);
     let rows: Vec<usize> = m.tables.iter().map(|(_, n)| *n).collect();
-    assert_eq!(rows, [2, 4, 6]);
+    assert_eq!(rows, [2, 4, 6, 2]);
     assert!(
         m.notes.iter().any(|n| n.contains("no weekly pivot")),
         "{:?}",
@@ -305,7 +306,7 @@ fn merge_concatenates_the_three_tables_without_a_weekly_sheet() {
     // run_date is the first column of every merged table
     use calamine::{open_workbook, Reader, Xlsx};
     let mut wb: Xlsx<_> = open_workbook(&m.path).unwrap();
-    assert_eq!(wb.sheet_names(), ["tsp", "pal", "ash"]);
+    assert_eq!(wb.sheet_names(), ["tsp", "pal", "ash", "pivot"]);
     let r = wb.worksheet_range("pal").unwrap();
     let first: Vec<String> = r
         .rows()
@@ -363,6 +364,6 @@ mod fixtures {
         assert_eq!(s.pal_rows, n("expected_pal.tsv"));
         assert_eq!(s.ash_rows, n("expected_ash.tsv"));
         assert!(s.raw_tsp_rows > s.tsp_rows && s.raw_ash_rows > s.ash_rows);
-        assert_eq!(s.outputs.len(), 3);
+        assert_eq!(s.outputs.len(), 4);
     }
 }

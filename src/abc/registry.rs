@@ -206,7 +206,8 @@ pub const NC_TSP: ReportDef = ReportDef {
 
 /// `nc_masterpack` (spec 5.17): the ZMDESNR user-activity report (tab 7) once per variant (`tsp`,
 /// `ash`, `pal`; a range is one SAP run per variant) -> tables `tsp`, `pal`, `ash` (with the
-/// `stat_1` / `stat_2` lookup columns). No pivot, no prerequisites.
+/// `stat_1` / `stat_2` lookup columns) and a long `pivot` of `ash` rows with `stat_2` = PAL
+/// (owner addition). No prerequisites.
 pub const NC_MASTERPACK: ReportDef = ReportDef {
     name: "nc_masterpack",
     folder: "ABC",
@@ -215,7 +216,7 @@ pub const NC_MASTERPACK: ReportDef = ReportDef {
         Step::FilterNcMasterpack,
         Step::Save,
     ],
-    output_tables: &["tsp", "pal", "ash"],
+    output_tables: &["tsp", "pal", "ash", "pivot"],
 };
 
 /// `inb_tsp` (spec 5.9): ZMDESNR user-activity INFORMATION list (tab 7, `radP_USER`) for the run
@@ -442,8 +443,7 @@ mod tests {
         assert_eq!(tables("Repack"), ["snr_repack", "repack_sn", "pivot"]);
         assert!(tables("nope").is_empty());
         for n in report_names() {
-            // nc_masterpack is the one report without a pivot table
-            assert_eq!(tables(n).contains(&"pivot"), n != "nc_masterpack", "{n}");
+            assert!(tables(n).contains(&"pivot"), "{n}");
         }
     }
 
@@ -512,7 +512,7 @@ mod tests {
         let def = find_report("NC_MASTERPACK").expect("registered");
         assert_eq!(def.folder, "ABC");
         assert_eq!(chain("nc_masterpack"), ["nc_masterpack"]);
-        assert_eq!(tables("nc_masterpack"), ["tsp", "pal", "ash"]);
+        assert_eq!(tables("nc_masterpack"), ["tsp", "pal", "ash", "pivot"]);
         let run = RunDate::single(d(2026, 11, 30));
         let p = output_path(Path::new("R"), def, d(2026, 12, 1), &run, "ash");
         let expect: PathBuf = [

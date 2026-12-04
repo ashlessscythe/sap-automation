@@ -158,6 +158,7 @@ fn single_day_writes_the_three_tables_and_is_complete() {
     for t in ["tsp", "pal", "ash"] {
         assert!(tsv_rows(tmp.path(), 30, t) >= 30, "{t}");
     }
+    assert!(tsv_rows(tmp.path(), 30, "pivot") >= 1);
 }
 
 #[test]
@@ -205,16 +206,37 @@ fn loop_merge_over_two_days_gives_the_three_sheets_and_no_weekly_pivot() {
     let path = registry::merged_path(tmp.path(), def, today(), &two_days());
     assert!(path.is_file());
     let wb: Xlsx<_> = open_workbook(&path).unwrap();
-    assert_eq!(wb.sheet_names(), ["tsp", "pal", "ash"], "no weekly_pivot");
+    assert_eq!(
+        wb.sheet_names(),
+        ["tsp", "pal", "ash", "pivot"],
+        "no weekly_pivot"
+    );
     drop(wb);
-    for t in ["tsp", "pal", "ash"] {
+    for t in ["tsp", "pal", "ash", "pivot"] {
         let rows = sheet_rows(&path, t);
         let per_day = tsv_rows(tmp.path(), 29, t);
         assert_eq!(per_day, tsv_rows(tmp.path(), 30, t));
         assert_eq!(rows.len() - 1, 2 * per_day, "{t}");
         assert_eq!(rows[0][0], "run_date", "{t}");
-        assert!(rows[0].contains(&"serial_".to_string()), "{t}");
+        if t != "pivot" {
+            assert!(rows[0].contains(&"serial_".to_string()), "{t}");
+        }
     }
+    // the pivot counts the ash rows whose stat_2 is PAL (per day) and nothing else
+    let pivot = sheet_rows(&path, "pivot");
+    assert_eq!(pivot[0], ["run_date", "created_on", "plant", "count"]);
+    let ash = sheet_rows(&path, "ash");
+    let s2 = ash[0].iter().position(|h| h == "stat_2").unwrap();
+    let pal_rows = ash[1..].iter().filter(|r| r[s2] == "PAL").count();
+    let counted: usize = pivot[1..]
+        .iter()
+        .map(|r| r[3].parse::<usize>().unwrap())
+        .sum();
+    assert!(
+        pal_rows > 0 && pal_rows < ash.len() - 1,
+        "fixture mixes PAL and non-PAL"
+    );
+    assert_eq!(counted, pal_rows);
     // the ash sheet keeps the lookup columns between the others
     let ash = sheet_rows(&path, "ash");
     let pos = |n: &str| ash[0].iter().position(|h| h == n).unwrap();

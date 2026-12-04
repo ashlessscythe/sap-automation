@@ -42,6 +42,51 @@ pub fn is_pivot_table(name: &str) -> bool {
     name == "pivot"
 }
 
+/// `--no-sap --output-format=xlsx`: rebuild the plain per-run workbook
+/// (`registry::workbook_path`, one sheet per output table) from the TSV files already on disk
+/// for `run_date` (a single day or the range label). Nothing is re-processed; all tables must
+/// exist (the caller checks `output_complete`, this re-checks and writes nothing on a gap).
+/// An existing workbook is replaced (atomic tmp + rename in `write_workbook`).
+pub fn write_run_workbook(
+    reports_dir: &Path,
+    def: &ReportDef,
+    today: NaiveDate,
+    run_date: &RunDate,
+) -> Result<(PathBuf, Vec<(String, usize)>)> {
+    let label = registry::date_label(run_date);
+    match registry::output_complete(reports_dir, def, today, run_date) {
+        registry::Completeness::Complete => {}
+        registry::Completeness::None => {
+            return Err(anyhow!("workbook {} {label}: no output files", def.name));
+        }
+        registry::Completeness::Missing(m) => {
+            return Err(anyhow!(
+                "workbook {} {label}: missing table(s): {}",
+                def.name,
+                m.join(", ")
+            ));
+        }
+    }
+    let names = registry::tables(def.name);
+    let mut tables: Vec<Table> = Vec::with_capacity(names.len());
+    for name in names {
+        let p = registry::output_path(reports_dir, def, today, run_date, name);
+        let text = std::fs::read_to_string(&p).with_context(|| format!("read {}", p.display()))?;
+        tables.push(
+            Table::from_tsv(name, &text)
+                .with_context(|| format!("workbook {}: {label} table {name}", def.name))?,
+        );
+    }
+    let sheets: Vec<(&str, &Table)> = names.iter().copied().zip(tables.iter()).collect();
+    let path = registry::workbook_path(reports_dir, def, today, run_date);
+    xlsx_out::write_workbook(&path, &sheets)?;
+    let counts = sheets
+        .iter()
+        .map(|(n, t)| (n.to_string(), t.nrows()))
+        .collect();
+    Ok((path, counts))
+}
+
 /// Merge the per-day outputs of `def` for `days` into one workbook at
 /// `registry::merged_path(reports_dir, def, today, range)`.
 ///

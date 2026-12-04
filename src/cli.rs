@@ -115,8 +115,10 @@ pub struct Cli {
     /// day (all output tables), else it is an error listing what is missing. With `--loop
     /// --merge` it re-merges an exported week; with `--loop` alone or a single date it only
     /// verifies the files. Use `--output-date` for the date folder. A single run checks only
-    /// the report itself unless `--with-prereqs` is given. Not combinable with
-    /// `--skip-existing` or `--output-format=xlsx`.
+    /// the report itself unless `--with-prereqs` is given. With `--output-format=xlsx` the plain
+    /// per-run workbook `<DATE>_<RNAME>.xlsx` of each verified report is rebuilt from its TSV
+    /// files (no SAP, no re-processing; an existing workbook is replaced). Not combinable with
+    /// `--skip-existing`.
     #[arg(long = "no-sap", requires = "rname", conflicts_with = "skip_existing")]
     pub no_sap: bool,
 
@@ -749,11 +751,6 @@ impl Cli {
                 "--rname-dir can't be used with --rname (outputs go under the reports dir)"
             ));
         }
-        if o.no_sap && o.output_format == Some(OutputFormat::Xlsx) {
-            return Err(anyhow!(
-                "--no-sap with --output-format=xlsx needs SAP-free regeneration of the per-day                  workbooks, which is not supported yet (--merge always writes its merged xlsx)"
-            ));
-        }
         if o.iterate_loop {
             if let Some(d) = &o.run_date {
                 if d.days().len() < 2 {
@@ -1240,11 +1237,23 @@ mod rname_tests {
         assert!(parse(&["--skip-existing"]).is_err());
         assert!(parse(&["--output-date=2026-11-12"]).is_err());
         assert!(parse(&["--tcode=vt11", "--no-sap"]).is_err());
-        // xlsx cannot be regenerated offline
-        let e = ov(&with(&["--no-sap", "--output-format=xlsx"]))
-            .unwrap_err()
-            .to_string();
-        assert!(e.contains("--no-sap") && e.contains("not supported"), "{e}");
+        // xlsx is regenerated offline from the TSV files
+        let o = ov(&with(&["--no-sap", "--output-format=xlsx"])).unwrap();
+        assert!(o.no_sap && o.output_format == Some(OutputFormat::Xlsx));
+        assert!(ov(&with(&[
+            "--no-sap",
+            "--output-format=xlsx",
+            "--loop",
+            "--merge"
+        ]))
+        .is_ok());
+        assert!(ov(&with(&[
+            "--no-sap",
+            "--output-format=xlsx",
+            "--output-date=2026-11-12"
+        ]))
+        .is_ok());
+        assert!(parse(&["--rname=xdock", "--no-sap", "--skip-existing"]).is_err());
         // existing flags unaffected
         let o = ov(&with(&["--loop", "--merge", "--output-format=xlsx"])).unwrap();
         assert!(!o.no_sap && !o.skip_existing && o.output_date.is_none());

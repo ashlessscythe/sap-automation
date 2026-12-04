@@ -215,7 +215,8 @@ tables exist as files (header-only files count; a partial set is incomplete) - t
 * `--no-sap`: strict offline, no SAP session is created (SAP GUI may be closed). Needs `--rname`. Every day and every report of the chain
   (prerequisites too) must be complete, else ONE error lists the missing day / report / tables and nothing is merged. With `--loop --merge` it
   re-merges an exported week; with `--loop` alone, or a single date, it only verifies the files. Not with `--skip-existing`; with
-  `--output-format=xlsx` it is an error (the per-day workbook is not regenerated offline; `--merge` always writes its xlsx).
+  `--output-format=xlsx` it rebuilds the plain per-run workbook `<DATE>_<RNAME>.xlsx` of every verified report from its TSV files
+  (one per day with `--loop`, one named by the range label for a range without `--loop`; `--merge` still writes its merged xlsx).
 * `--with-prereqs` (single runs): also covers the report's own prerequisite chain for that one date, in order (relabel: k2xx, relabel;
   repack: k2xx, relabel, repack), never anything downstream (relabel does not run repack). Without the flag a single run checks / runs only
   the report itself. No data in a chain member skips the rest of the chain for that date (reported, not an error). Combined with

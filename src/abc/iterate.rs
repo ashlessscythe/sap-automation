@@ -46,6 +46,9 @@ pub struct IterOpts {
     /// Single (non-loop) runs only: cover the report's own chain (prerequisites first) instead
     /// of just the report. A loop already includes the prerequisites, so it has no effect there.
     pub with_prereqs: bool,
+    /// `--output-format=xlsx` together with `no_sap`: rebuild the plain per-run workbook of every
+    /// verified report from its TSV files (`merge::write_run_workbook`). No effect without `no_sap`.
+    pub xlsx: bool,
 }
 
 impl IterOpts {
@@ -57,9 +60,13 @@ impl IterOpts {
             skip_existing: o::skip_existing(),
             no_sap: o::no_sap(),
             with_prereqs: o::with_prereqs(),
+            xlsx: o::output_format() == o::OutputFormat::Xlsx,
         }
     }
 }
+
+/// A rebuilt workbook: its path and the sheets with row counts.
+pub type WorkbookOutcome = (PathBuf, Vec<(String, usize)>);
 
 /// Seam over everything that touches SAP or the file system.
 pub trait DayRunner {
@@ -75,6 +82,17 @@ pub trait DayRunner {
         range: &RunDate,
         days: &[NaiveDate],
     ) -> Result<Vec<(String, Result<MergeOutcome>)>>;
+    /// `--no-sap --output-format=xlsx`: write the plain per-run workbook of `report` for `date`
+    /// from the TSVs on disk; returns its path and the sheets with row counts. Default: nothing
+    /// to write (fakes that do not touch the disk).
+    fn write_workbook(
+        &mut self,
+        _report: &str,
+        _date: &RunDate,
+        _today: NaiveDate,
+    ) -> Result<Option<WorkbookOutcome>> {
+        Ok(None)
+    }
 }
 
 /// Result of a finished iteration (no hard error).
@@ -87,6 +105,8 @@ pub struct IterationSummary {
     /// Day+report pairs not run because their output already existed (`--skip-existing`) or,
     /// with `--no-sap`, was verified.
     pub existing: Vec<(NaiveDate, String)>,
+    /// Per-run workbooks rebuilt offline (`--no-sap --output-format=xlsx`).
+    pub workbooks: Vec<PathBuf>,
     /// Merge results, when a merge was requested and ran.
     pub merged: Option<Vec<(String, Result<MergeOutcome>)>>,
 }
@@ -129,6 +149,41 @@ fn real_merge(
     merge::merge_chain(&dir, rname, today, range, days)
 }
 
+/// The shared offline workbook rebuild of the real runners.
+fn real_write_workbook(
+    report: &str,
+    date: &RunDate,
+    today: NaiveDate,
+) -> Result<Option<WorkbookOutcome>> {
+    let def = registry::find_report(report).ok_or_else(|| anyhow!("unknown report '{report}'"))?;
+    let dir = dispatch::reports_dir_for(report);
+    merge::write_run_workbook(&dir, def, today, date).map(Some)
+}
+
+/// Write (and print) the workbook of one verified report; a runner without disk access
+/// (`Ok(None)`) writes nothing.
+fn offline_workbook(
+    runner: &mut dyn DayRunner,
+    report: &str,
+    date: &RunDate,
+    today: NaiveDate,
+    summary: Option<&mut IterationSummary>,
+) -> Result<()> {
+    if let Some((path, counts)) = runner.write_workbook(report, date, today)? {
+        let t: Vec<String> = counts.iter().map(|(n, c)| format!("{n} {c}")).collect();
+        println!(
+            "--no-sap: workbook {} written: {} (rows: {})",
+            report,
+            path.display(),
+            t.join(", ")
+        );
+        if let Some(s) = summary {
+            s.workbooks.push(path);
+        }
+    }
+    Ok(())
+}
+
 /// Runner for `--no-sap` (and fully-complete `--skip-existing`): file system only, it has no
 /// session, so a call of `run` is a bug and an error.
 pub struct OfflineDayRunner;
@@ -153,6 +208,15 @@ impl DayRunner for OfflineDayRunner {
     ) -> Result<Vec<(String, Result<MergeOutcome>)>> {
         real_merge(rname, today, range, days)
     }
+
+    fn write_workbook(
+        &mut self,
+        report: &str,
+        date: &RunDate,
+        today: NaiveDate,
+    ) -> Result<Option<WorkbookOutcome>> {
+        real_write_workbook(report, date, today)
+    }
 }
 
 impl DayRunner for RealDayRunner<'_> {
@@ -172,6 +236,15 @@ impl DayRunner for RealDayRunner<'_> {
         days: &[NaiveDate],
     ) -> Result<Vec<(String, Result<MergeOutcome>)>> {
         real_merge(rname, today, range, days)
+    }
+
+    fn write_workbook(
+        &mut self,
+        report: &str,
+        date: &RunDate,
+        today: NaiveDate,
+    ) -> Result<Option<WorkbookOutcome>> {
+        real_write_workbook(report, date, today)
     }
 }
 
@@ -222,6 +295,9 @@ pub fn run_single_with(
         return match state {
             Completeness::Complete => {
                 println!("{rname} {label}: output complete under {today}, ready (--no-sap).");
+                if opts.xlsx {
+                    offline_workbook(runner, rname, date, today, None)?;
+                }
                 Ok(SingleOutcome::Ready)
             }
             other => Err(anyhow!(
@@ -278,6 +354,11 @@ fn run_single_chain(
             "{rname} {label}: {} complete under {today}, ready (--no-sap).",
             chain.join(" + ")
         );
+        if opts.xlsx {
+            for report in &chain {
+                offline_workbook(runner, report, date, today, None)?;
+            }
+        }
         return Ok(SingleOutcome::Ready);
     }
     let mut summary = IterationSummary::default();
@@ -478,6 +559,19 @@ fn iterate_core(
             ));
         }
         summary.done = days.clone();
+        if opts.xlsx {
+            for &day in &days {
+                for report in &chain {
+                    offline_workbook(
+                        runner,
+                        report,
+                        &RunDate::single(day),
+                        today,
+                        Some(&mut summary),
+                    )?;
+                }
+            }
+        }
         println!(
             "--no-sap: all {total} day(s) x {} report(s) complete under {today}{}",
             chain.len(),
@@ -695,6 +789,15 @@ pub fn summary_lines(
     }
     for (d, r, m) in &s.skipped {
         v.push(format!("  skipped: {d} at {r} ({m})"));
+    }
+    if !s.workbooks.is_empty() {
+        v.push(format!(
+            "  workbooks rebuilt offline: {}",
+            s.workbooks.len()
+        ));
+        for w in &s.workbooks {
+            v.push(format!("    {}", w.display()));
+        }
     }
     if let Some((d, r)) = failed {
         v.push(format!(
@@ -1092,6 +1195,7 @@ mod tests {
             done: vec![d(1)],
             skipped: vec![(d(2), "xdock".into(), "NO DATA".into())],
             existing: vec![],
+            workbooks: vec![],
             merged: None,
         };
         let l = summary_lines(&s, 7, Some((d(3), "xdock")));
@@ -1105,7 +1209,27 @@ mod tests {
             skip_existing,
             no_sap,
             with_prereqs: false,
+            xlsx: false,
         }
+    }
+
+    #[test]
+    fn xlsx_flag_with_a_runner_without_disk_access_changes_nothing() {
+        // the default `write_workbook` writes nothing; verification behaves as without xlsx
+        let o = IterOpts {
+            xlsx: true,
+            ..opts(false, false, true)
+        };
+        let mut f = Fake {
+            all_complete: true,
+            ..Default::default()
+        };
+        let s = run_iteration_with(&mut f, "xdock", &week(), o, today()).unwrap();
+        assert!(s.workbooks.is_empty() && f.calls.is_empty());
+        assert_eq!(
+            run_single_with(&mut f, "xdock", &RunDate::single(d(1)), o, today()).unwrap(),
+            SingleOutcome::Ready
+        );
     }
 
     fn missing(t: &[&str]) -> Completeness {

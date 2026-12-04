@@ -8,7 +8,7 @@ A Windows-only Rust tool (`sap_automation`) that drives SAP GUI via the SAP GUI 
 
 ## Commands
 
-The toolchain is pinned to Rust 1.88.0 (`rust-toolchain.toml`) and `.cargo/config.toml` forces `target = "i686-pc-windows-msvc"` (32-bit, to match SAP GUI's COM). Run `rustup target add i686-pc-windows-msvc` once. Output lands in `target/i686-pc-windows-msvc/`, not `target/debug/`.
+The toolchain is pinned to Rust 1.89.0 (`rust-toolchain.toml`) and `.cargo/config.toml` forces `target = "i686-pc-windows-msvc"` (32-bit, to match SAP GUI's COM). Run `rustup target add i686-pc-windows-msvc` once. Output lands in `target/i686-pc-windows-msvc/`, not `target/debug/`.
 
 CI (`.github/workflows/ci.yml`, windows-latest, on `dev`) runs exactly:
 
@@ -23,7 +23,7 @@ Single test: `cargo test --test config_tests some_test_name` (integration files 
 
 Run: `cargo run -- --help`; `cargo run --example keep_awake_demo`. Copy `config.toml.example` to `config.toml` (git-ignored) for local use.
 
-Dependency pins matter: `aes = "=0.9.2"` is pinned because newer needs rustc 1.89; keep `Cargo.lock` committed (CI uses `--locked`). CI also runs an osv-scanner on `Cargo.lock`.
+Dependency pins matter: `aes = "=0.9.2"` is still pinned from the 1.88 days (newer needed rustc 1.89, which is the toolchain now, so it can be unpinned in a separate change); keep `Cargo.lock` committed (CI uses `--locked`). CI also runs an osv-scanner on `Cargo.lock`.
 
 ## Architecture
 

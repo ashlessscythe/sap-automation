@@ -282,6 +282,14 @@ pub fn run_single_with(
     opts: IterOpts,
     today: NaiveDate,
 ) -> Result<SingleOutcome> {
+    // before anything runs: a range / week must not reach a report that needs one day per run
+    // (with --with-prereqs the earlier chain members would otherwise export the whole range first)
+    let members: Vec<&str> = if opts.with_prereqs {
+        registry::chain(rname)
+    } else {
+        vec![rname]
+    };
+    check_single_date_members(rname, &members, date)?;
     if opts.with_prereqs {
         return run_single_chain(runner, rname, date, opts, today);
     }
@@ -312,6 +320,22 @@ pub fn run_single_with(
     }
     runner.run(rname, date, today)?;
     Ok(SingleOutcome::Ran)
+}
+
+/// Error up front when `date` is a range / week and a member of the run is a one-day-only report
+/// (`registry::single_date_only`). The message points to `--loop`, which runs the days one by one.
+fn check_single_date_members(rname: &str, members: &[&str], date: &RunDate) -> Result<()> {
+    if date.date2.is_none_or(|e| e == date.date1) {
+        return Ok(());
+    }
+    match members.iter().find(|m| registry::single_date_only(m)) {
+        Some(m) => Err(anyhow!(
+            "'{m}' needs a single run date per run (it checks the dates of every export), but \n             {rname} was given {}. Run it per day with --loop (prerequisites are included), \n             e.g. --rname={rname} --run-date={} --loop [--merge]",
+            registry::date_label(date),
+            registry::date_label(date)
+        )),
+        None => Ok(()),
+    }
 }
 
 /// A single run with `--with-prereqs`: the chain of `rname` (prerequisites first, never anything
@@ -1550,6 +1574,48 @@ mod tests {
         let r = run_single_with(&mut f, "repack", &one(), opts(false, true, false), today());
         assert_eq!(r.unwrap(), SingleOutcome::Existing);
         assert!(f.calls.is_empty());
+    }
+
+    #[test]
+    fn a_range_is_refused_up_front_for_one_day_reports() {
+        // --with-prereqs on repack: k2xx would export the whole week first, so nothing may run
+        let mut f = Fake::default();
+        let e = run_single_with(&mut f, "repack", &week(), wp(false, false), today()).unwrap_err();
+        let m = format!("{e:#}");
+        assert!(m.contains("'relabel' needs a single run date"), "{m}");
+        assert!(m.contains("--loop") && m.contains("WK_"), "{m}");
+        assert!(
+            f.calls.is_empty(),
+            "no SAP run before the check: {:?}",
+            f.calls
+        );
+        // also without --with-prereqs, and for --no-sap / --skip-existing
+        for o in [
+            opts(false, false, false),
+            opts(false, false, true),
+            opts(false, true, false),
+        ] {
+            let mut f = Fake::default();
+            let e = run_single_with(&mut f, "relabel", &week(), o, today()).unwrap_err();
+            assert!(format!("{e:#}").contains("'relabel' needs a single run date"));
+            assert!(f.calls.is_empty());
+        }
+        // a single date and reports that take a range are untouched
+        let mut f = Fake::default();
+        assert!(run_single_with(&mut f, "repack", &one(), wp(false, false), today()).is_ok());
+        let mut f = Fake::default();
+        assert!(
+            run_single_with(&mut f, "k2xx", &week(), opts(false, false, false), today()).is_ok()
+        );
+        // a one-day "range" is a single date
+        let same = RunDate {
+            date1: d(1),
+            date2: Some(d(1)),
+        };
+        let mut f = Fake::default();
+        assert!(
+            run_single_with(&mut f, "relabel", &same, opts(false, false, false), today()).is_ok()
+        );
     }
 
     #[test]

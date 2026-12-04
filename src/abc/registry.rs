@@ -287,6 +287,15 @@ pub fn date_label(d: &RunDate) -> String {
     }
 }
 
+/// Reports that only work for ONE day per run: relabel (its window is the run date and the day
+/// after, checked on every export) and repack (reads relabel's output of that date).
+pub fn single_date_only(name: &str) -> bool {
+    matches!(
+        name.trim().to_ascii_lowercase().as_str(),
+        "relabel" | "repack"
+    )
+}
+
 /// Excel `WEEKNUM(date)` default (week 1 contains Jan 1, weeks start Sunday).
 pub fn excel_weeknum(date: NaiveDate) -> u32 {
     use chrono::{Datelike, Duration};

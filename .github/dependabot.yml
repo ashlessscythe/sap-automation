@@ -1,11 +1,16 @@
 version: 2
 updates:
+  # One weekly PR for all cargo updates and one for all action updates (was one PR per package).
   - package-ecosystem: cargo
     directory: /
     target-branch: dev
     schedule:
       interval: weekly
-    open-pull-requests-limit: 10
+    open-pull-requests-limit: 5
+    groups:
+      cargo-deps:
+        patterns:
+          - "*"
 
   - package-ecosystem: github-actions
     directory: /
@@ -13,3 +18,7 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"

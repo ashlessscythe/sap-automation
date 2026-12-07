@@ -258,21 +258,22 @@ fn real_main() -> anyhow::Result<()> {
                 )
             });
         }
-        if cli.rname.len() < 2 {
+        let rnames = cli.rnames();
+        if rnames.len() < 2 {
             return Err(anyhow::anyhow!(
                 "--multi-conn needs several --rname (one session each) or --loop over a date range"
             ));
         }
-        let names = sap_automation::parallel_test::parse_rnames(&cli.rname)?;
-        return shell_run("Parallel reports", Some(cli.rname.join(",")), || {
+        let names = sap_automation::parallel_test::parse_rnames(&rnames)?;
+        return shell_run("Parallel reports", Some(rnames.join(",")), || {
             sap_automation::parallel_test::run_reports(&names, &date, true)
         });
     }
 
     // Headless report by name: --rname=<name> --run-date=<date>
-    if let Some(rname) = cli_overrides().rname.clone() {
+    if cli_overrides().rname.is_some() {
         if let Some(date) = cli_overrides().run_date {
-            return run_unattended_rname(&rname, &date, cli.skip_sap_check, cli.keep_awake);
+            return run_unattended_rname(&cli.rnames(), &date, cli.skip_sap_check, cli.keep_awake);
         }
     }
 
@@ -392,18 +393,20 @@ fn run_unattended_sequence_inner(skip_sap_check: bool, keep_awake: bool) -> anyh
 }
 
 fn run_unattended_rname(
-    rname: &str,
+    rnames: &[String],
     date: &sap_automation::abc::run::RunDate,
     skip_sap_check: bool,
     keep_awake: bool,
 ) -> anyhow::Result<()> {
-    shell_run("Unattended report", Some(rname.to_string()), move || {
-        run_unattended_rname_inner(rname, date, skip_sap_check, keep_awake)
+    shell_run("Unattended report", Some(rnames.join(",")), move || {
+        run_unattended_rname_inner(rnames, date, skip_sap_check, keep_awake)
     })
 }
 
+/// The reports run in the order given on ONE SAP session. A failed report is reported and the
+/// next one still runs.
 fn run_unattended_rname_inner(
-    rname: &str,
+    rnames: &[String],
     date: &sap_automation::abc::run::RunDate,
     skip_sap_check: bool,
     keep_awake: bool,
@@ -411,26 +414,59 @@ fn run_unattended_rname_inner(
     println!("SAP Automation - Unattended Report Mode");
     println!("=======================================");
 
-    // --no-sap (and --skip-existing with everything present) are handled without a session:
-    // the closure below (keep-awake + SAP connection) is only called when SAP is needed.
-    sap_automation::utils::unattended_runner::run_rname_entry(rname, date, || {
-        if keep_awake {
-            match keep_awake::enable_keep_awake(true) {
-                Ok(_) => println!("Keep-awake enabled - system will stay awake during execution"),
-                Err(e) => eprintln!("Warning: Failed to enable keep-awake: {e}"),
-            }
+    // Connected on the first report that needs SAP, then reused.
+    let mut sap = None;
+    let mut failed: Vec<&str> = Vec::new();
+    let mut last_error = None;
+    for (i, rname) in rnames.iter().enumerate() {
+        if rnames.len() > 1 {
+            println!("=== Report {}/{}: {rname} ===", i + 1, rnames.len());
         }
+        // --no-sap (and --skip-existing with everything present) are handled without a session:
+        // the closure below (keep-awake + SAP connection) is only called when SAP is needed.
+        let result = sap_automation::utils::unattended_runner::run_rname_entry(rname, date, || {
+            if sap.is_none() {
+                if keep_awake {
+                    match keep_awake::enable_keep_awake(true) {
+                        Ok(_) => {
+                            println!("Keep-awake enabled - system will stay awake during execution")
+                        }
+                        Err(e) => eprintln!("Warning: Failed to enable keep-awake: {e}"),
+                    }
+                }
+                sap = Some(init_sap_connection()?);
+            }
+            let (.., session) = sap.as_ref().expect("connected above");
+            sap_automation::utils::unattended_runner::run_rname_unattended(
+                session,
+                rname,
+                date,
+                skip_sap_check,
+            )
+        });
+        if let Err(e) = result {
+            if rnames.len() > 1 {
+                eprintln!("Error in report '{rname}': {e:#}");
+            }
+            failed.push(rname);
+            last_error = Some(e);
+        }
+    }
+    // Release the COM objects before the COM instance (reverse order of the bindings).
+    if let Some((_com_instance, _wrapper, _engine, _connection, _session)) = sap {}
 
-        let (_com_instance, _wrapper, _engine, _connection, session) = init_sap_connection()?;
-
-        sap_automation::utils::unattended_runner::run_rname_unattended(
-            &session,
-            rname,
-            date,
-            skip_sap_check,
-        )
-    })?;
-
+    match last_error {
+        None => {}
+        Some(e) if rnames.len() == 1 => return Err(e),
+        Some(_) => {
+            return Err(anyhow::anyhow!(
+                "{} of {} reports failed: {}",
+                failed.len(),
+                rnames.len(),
+                failed.join(", ")
+            ))
+        }
+    }
     println!("Unattended report execution completed successfully.");
     Ok(())
 }

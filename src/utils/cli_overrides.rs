@@ -301,6 +301,9 @@ pub struct CliOverrides {
     /// chain for that date. No extra effect with `--loop` (which includes it already).
     pub with_prereqs: bool,
 
+    /// `--out-suffix`, normalised (`_cs`): appended to the report output folder name.
+    pub out_suffix: Option<String>,
+
     /// `--output-date`: the date folder of the outputs instead of the real today.
     pub output_date: Option<NaiveDate>,
 
@@ -499,6 +502,9 @@ impl CliOverrides {
         }
         if let Some(v) = &self.rname {
             parts.push(format!("--rname={v}"));
+        }
+        if let Some(v) = &self.out_suffix {
+            parts.push(format!("--out-suffix={v}"));
         }
         if let Some(v) = &self.run_date {
             parts.push(format!(

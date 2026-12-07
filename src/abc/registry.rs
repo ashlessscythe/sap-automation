@@ -304,6 +304,12 @@ pub fn excel_weeknum(date: NaiveDate) -> u32 {
     ((date - w1).num_days() / 7) as u32 + 1
 }
 
+/// The report's own folder: the rName plus `--out-suffix` when given.
+fn dir_name(def: &ReportDef) -> String {
+    let suffix = &crate::utils::cli_overrides::cli_overrides().out_suffix;
+    format!("{}{}", def.name, suffix.as_deref().unwrap_or_default())
+}
+
 /// Output file: `<reports_dir>\<folder>\<today yyyy-mm-dd>\<rName>\<DATE>_<NAME>_<table>.tsv`.
 pub fn output_path(
     reports_dir: &Path,
@@ -315,7 +321,7 @@ pub fn output_path(
     reports_dir
         .join(def.folder)
         .join(today.format("%Y-%m-%d").to_string())
-        .join(def.name)
+        .join(dir_name(def))
         .join(format!(
             "{}_{}_{}.tsv",
             date_label(run_date),
@@ -398,7 +404,7 @@ pub fn workbook_path(
     reports_dir
         .join(def.folder)
         .join(today.format("%Y-%m-%d").to_string())
-        .join(def.name)
+        .join(dir_name(def))
         .join(format!(
             "{}_{}.xlsx",
             date_label(run_date),
@@ -417,7 +423,7 @@ pub fn merged_path(
     reports_dir
         .join(def.folder)
         .join(today.format("%Y-%m-%d").to_string())
-        .join(def.name)
+        .join(dir_name(def))
         .join(format!(
             "{}_{}_MERGED.xlsx",
             date_label(run_date),

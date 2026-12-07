@@ -79,15 +79,27 @@ pub struct Cli {
     /// Run a headless report by name (see `--run-date`), e.g. `--rname=mustgo`. Drives all
     /// SAP steps of the report unattended and writes TSV outputs under the reports dir.
     /// Cannot be combined with --run-loop / --run-sequence / per-tcode flags.
-    /// Repeat it together with `--multi-conn` to run several reports in parallel sessions.
+    /// SEVERAL reports: a list (`--rname xdock,misc,toyota`, spaces after the commas are fine)
+    /// or a repeated `--rname`. They run one after another with the same flags; a failed report
+    /// does not stop the next ones and the exit code is non-zero. Add `--multi-conn` to run
+    /// them at the same time in parallel sessions instead.
     #[arg(
         long,
-        value_name = "NAME",
+        value_name = "NAME[,NAME...]",
         action = clap::ArgAction::Append,
+        num_args = 1..,
+        value_delimiter = ',',
         requires = "run_date",
         conflicts_with_all = ["run_loop", "run_sequence"]
     )]
     pub rname: Vec<String>,
+
+    /// Suffix of the report output folders of `--rname`: `--out-suffix cs` writes (and reads)
+    /// `<reports_dir>\<folder>\<date>\xdock_cs\` instead of `...\xdock\`, for every report of
+    /// the run. A `_` is added unless the value starts with `_` or `-`. File names are
+    /// unchanged. Give it again with `--skip-existing` / `--no-sap` to find those outputs.
+    #[arg(long = "out-suffix", value_name = "TEXT", requires = "rname")]
+    pub out_suffix: Option<String>,
 
     /// Run date of --rname: `YYYY-MM-DD`, `YYYY-MM-DD..YYYY-MM-DD`, or a week `WK45` /
     /// `WK45/2026` (Sunday..Saturday, Excel WEEKNUM). A range or week is one run.
@@ -568,24 +580,26 @@ impl Cli {
 
         let output_date = parse_iso_date_opt("--output-date", self.output_date.as_deref())?;
 
-        // Several --rname only with --multi-conn; the process-wide override keeps the first
-        // report (main reads the whole list from `Cli::rname`).
-        if self.rname.len() > 1 && self.multi_conn != Some(true) {
+        // The process-wide override keeps the first report; main reads the whole list from
+        // `Cli::rnames`. Every name is checked here, before anything runs.
+        let names = self.rnames();
+        let parallel = self.multi_conn == Some(true) || self.conn_count.is_some();
+        if names.len() > 1 && parallel && self.iterate_loop {
             return Err(anyhow!(
-                "--rname given {} times: add --multi-conn to run them in parallel sessions",
-                self.rname.len()
+                "several --rname can't be combined with --loop and parallel sessions (parallel \
+                 days run one report: drop --multi-conn / --conn-count to run them in order)"
             ));
         }
-        if self.rname.len() > 1 && self.iterate_loop {
-            return Err(anyhow!(
-                "several --rname can't be combined with --loop (parallel days run one report: \
-                 use --multi-conn or --conn-count with a single --rname)"
-            ));
+        if !self.rname.is_empty() && names.is_empty() {
+            return Err(anyhow!("--rname needs a report name"));
         }
-        let (rname, run_date) = parse_rname_opts(
-            self.rname.first().map(String::as_str),
-            self.run_date.as_deref(),
-        )?;
+        let (rname, run_date) =
+            parse_rname_opts(names.first().map(String::as_str), self.run_date.as_deref())?;
+        for name in names.iter().skip(1) {
+            crate::abc::dispatch::check_report(name)
+                .map_err(|e| anyhow!("Invalid --rname value: {e}"))?;
+        }
+        let out_suffix = parse_out_suffix(self.out_suffix.as_deref())?;
 
         let lt03 = crate::utils::cli_overrides::Lt03Cli {
             shipments: self
@@ -679,6 +693,7 @@ impl Cli {
         Ok(CliOverrides {
             lt03,
             rname,
+            out_suffix,
             run_date,
             tcode: self.tcode.as_ref().map(|s| s.to_uppercase()),
             layout: self.layout.clone(),
@@ -727,6 +742,18 @@ impl Cli {
 }
 
 impl Cli {
+    /// The report names of `--rname`: trimmed, without the empty entries that `a, b` leaves
+    /// behind and without repeats, in the order given.
+    pub fn rnames(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for name in self.rname.iter().map(|n| n.trim()) {
+            if !name.is_empty() && !out.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+                out.push(name.to_string());
+            }
+        }
+        out
+    }
+
     /// Cross-flag rules of `--rname` that need the parsed overrides (the pairing with
     /// `--run-date` and the conflict with `--run-loop`/`--run-sequence` are enforced by clap).
     pub fn validate_rname(&self, o: &CliOverrides) -> Result<()> {
@@ -762,6 +789,24 @@ impl Cli {
         }
         Ok(())
     }
+}
+
+/// `--out-suffix` -> the text appended to the report folder name (`cs` -> `_cs`).
+fn parse_out_suffix(raw: Option<&str>) -> Result<Option<String>> {
+    let Some(raw) = raw.map(str::trim) else {
+        return Ok(None);
+    };
+    let ok = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    if raw.is_empty() || !raw.chars().all(ok) {
+        return Err(anyhow!(
+            "--out-suffix takes letters, digits, `_` and `-` only (got `{raw}`)"
+        ));
+    }
+    Ok(Some(if raw.starts_with(['_', '-']) {
+        raw.to_string()
+    } else {
+        format!("_{raw}")
+    }))
 }
 
 /// Validate `--rname` against the registry and parse `--run-date` (default year = this year).
@@ -834,12 +879,49 @@ mod rname_tests {
     }
 
     #[test]
+    fn rname_takes_a_list() {
+        // PowerShell passes `a, b` as two arguments, cmd.exe as `a,` and `b`
+        for list in [
+            &["--rname", "xdock,misc,toyota"][..],
+            &["--rname", "xdock", "misc", "toyota"],
+            &["--rname", "xdock,", "misc,", "toyota"],
+            &["--rname=xdock,misc", "--rname=toyota", "--rname=XDOCK"],
+        ] {
+            let mut args = list.to_vec();
+            args.extend(["--run-date=WK49", "--loop", "--merge"]);
+            let cli = parse(&args).unwrap();
+            assert_eq!(cli.rnames(), ["xdock", "misc", "toyota"], "{list:?}");
+            assert_eq!(ov(&args).unwrap().rname.as_deref(), Some("xdock"));
+        }
+        // a bad name anywhere in the list stops before anything runs
+        assert!(ov(&["--rname=xdock,nope", "--run-date=WK49"]).is_err());
+        assert!(ov(&["--rname=,", "--run-date=WK49"]).is_err());
+    }
+
+    #[test]
+    fn out_suffix() {
+        let base = ["--rname=xdock", "--run-date=WK49"];
+        let with = |v: &str| {
+            let flag = format!("--out-suffix={v}");
+            ov(&[base[0], base[1], &flag]).map(|o| o.out_suffix)
+        };
+        assert_eq!(ov(&base).unwrap().out_suffix, None);
+        assert_eq!(with("cs").unwrap().as_deref(), Some("_cs"));
+        assert_eq!(with("_cs").unwrap().as_deref(), Some("_cs"));
+        assert_eq!(with("-cs").unwrap().as_deref(), Some("-cs"));
+        for bad in ["", "a\\b", "..", "a b"] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
+        assert!(parse(&["--out-suffix=cs"]).is_err());
+    }
+
+    #[test]
     fn multi_conn_is_opt_in() {
         // nothing changes without the new flags
         let cli = parse(&["--rname=mustgo", "--run-date=2026-11-05"]).unwrap();
         assert!(cli.multi_conn.is_none() && !cli.test && cli.tcodes.is_none());
         assert_eq!(cli.rname, vec!["mustgo"]);
-        // several --rname need --multi-conn
+        // several --rname run in order; --multi-conn makes them parallel
         let args = [
             "--rname",
             "xdock",
@@ -847,7 +929,7 @@ mod rname_tests {
             "k2xx",
             "--run-date=2026-11-05",
         ];
-        assert!(ov(&args).is_err());
+        assert!(ov(&args).is_ok());
         let mut with = args.to_vec();
         with.push("--multi-conn");
         let cli = parse(&with).unwrap();

@@ -188,13 +188,15 @@ The file extension drives the parser:
 | `--skip-existing` | With `--rname`: resume. A day+report whose output tables are all present is logged "exists, skipped" and not run; the rest runs in SAP. Skipped days count as done and are merged. Works with `--loop` and for a single run (which considers only the report itself unless `--with-prereqs`). Conflicts with `--no-sap`. |
 | `--with-prereqs` | With `--rname`, single (non-loop) runs: also cover the report's prerequisite chain for that one date, in order (relabel: k2xx, relabel; repack: k2xx, relabel, repack), never anything downstream. No data in a member skips the rest of the chain (not an error). With `--skip-existing` only incomplete members run (all complete: no SAP connection). With `--no-sap` EVERY chain member must be complete on disk, else an error lists each missing report and its tables; if all are present it prints "ready". Accepted with `--loop` but no extra effect (the loop already includes prerequisites). Conflicts with `--run-loop` / `--run-sequence`; not in the TUI. |
 | `--output-date=<YYYY-MM-DD>` | With `--rname`: the output date folder to read/write instead of today (runs, `--loop`, `--merge`, `--skip-existing`, `--no-sap`; relabel/repack read the k2xx/relabel TSVs of that folder). |
+| `--out-suffix=<text>` | With `--rname`: report folders are named `<rname>_<text>` (`--out-suffix cs` gives `xdock_cs`) for writing and reading; file names are unchanged. Letters, digits, `_`, `-`. Repeat it with `--skip-existing` / `--no-sap`. |
+| `--rname=<a>,<b>,...` | Several reports with the same flags, one after another on one SAP session (also `--rname a, b` or a repeated `--rname`). Works with `--loop`, `--merge`, `--skip-existing`, `--with-prereqs`. A failed report does not stop the next; the exit code is non-zero. |
 | `--output-format=<tsv\|xlsx>` | Output of a report run. `tsv` (default); `xlsx` additionally writes `<DATE>_<RNAME>.xlsx` (every output table a sheet) next to the TSV files. |
 
 **Parallel SAP sessions (opt-in).** Several windows of the same connection work at the same time. Nothing changes unless one of these flags is given.
 
 | Flag | Effect |
 |---|---|
-| `--rname=<a> --rname=<b> --multi-conn` | Repeat `--rname` (2 to 6 reports, e.g. `xdock` and `k2xx`) with ONE `--run-date`: each report runs its single-run flow in its own NEW session at the same time. Several `--rname` without `--multi-conn` is an error. |
+| `--rname=<a>,<b> --multi-conn` | 2 to 6 reports (e.g. `xdock,k2xx`) with ONE `--run-date`: each report runs its single-run flow in its own NEW session at the same time. Without `--multi-conn` they run one after another. |
 | `--multi-conn` with `--loop` | One session per day of the range or week (at most 6, fewer when windows are already open); a session that finishes a day takes the next one. |
 | `--conn-count=<2..6>` | With `--loop`: exactly N sessions instead of one per day (never more than there are days). Also switches parallel mode on by itself. |
 | `--multi-conn` accepts bare / `true` / `1` / `yes` | |
@@ -250,6 +252,7 @@ optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.
 ./sap_automation.exe --rname=repack --run-date=wk40 --loop --merge               # per day k2xx, relabel, repack; 3 merged files
 ./sap_automation.exe --rname=xdock --run-date=wk46 --loop --merge --no-sap --output-date=2026-11-12        # re-merge, SAP closed
 ./sap_automation.exe --rname=xdock --run-date=wk46 --loop --merge --skip-existing --output-date=2026-11-12 # resume after a stop
+./sap_automation.exe --rname xdock,misc --run-date=wk49 --loop --merge --out-suffix cs   # in order, into xdock_cs / misc_cs
 ./sap_automation.exe --rname=xdock --rname=k2xx --run-date=2026-11-05 --multi-conn   # two reports, two sessions, same time
 ./sap_automation.exe --rname=k2xx --run-date=wk46 --loop --merge --multi-conn        # one session per day (max 6)
 ./sap_automation.exe --rname=k2xx --run-date=wk46 --loop --merge --conn-count=3      # 3 sessions share the 7 days

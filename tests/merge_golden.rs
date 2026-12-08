@@ -90,6 +90,10 @@ fn sheet_rows(path: &Path, sheet: &str) -> Vec<Vec<String>> {
                 .map(|c| match c {
                     Data::String(s) => s.clone(),
                     Data::Empty => String::new(),
+                    // real Excel dates read back as the ISO text of the TSV
+                    Data::DateTime(d) => (NaiveDate::from_ymd_opt(1899, 12, 30).unwrap()
+                        + chrono::Duration::days(d.as_f64() as i64))
+                    .to_string(),
                     Data::Float(f) if f.fract() == 0.0 => format!("{}", *f as i64),
                     other => other.to_string(),
                 })

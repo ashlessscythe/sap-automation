@@ -105,7 +105,7 @@ unrelated to `--run-loop`/`--run-sequence`/`--iterations`. Modules (registered i
 `DayRunner` seam so tests use a fake, `IterOpts`; `today` is captured **once** per iteration so all days share one output folder; policy:
 `NoDataError` day skipped, other error stops with no merge, all days skipped = no merge/no error; merge gets done + skipped days),
 `merge.rs` (`merge_report`/`merge_chain`: all output tables of each report in the chain, `Table::concat` by header name, `run_date` column in
-ISO `yyyy-mm-dd`; per-day FILE names stay `MM-DD-YYYY`), `xlsx_out.rs` (`rust_xlsxwriter`, pinned; one sheet per table). Registry:
+ISO `yyyy-mm-dd`; per-day FILE names stay `MM-DD-YYYY`), `xlsx_out.rs` (`rust_xlsxwriter`, pinned; one sheet per table; a cell that is wholly `yyyy-mm-dd` / `mm/dd/yyyy` [` hh:mm:ss`] is written as a real date, decided per cell, shown ISO; TSVs unchanged). Registry:
 `chain`, `tables`, `workbook_path`, `merged_path` (`<DATE>_<RNAME>_MERGED.xlsx`). Tests: `merge_golden` (anonymised real fixtures as two days),
 `iterate` unit tests (skip / stop / chain order), clap tests in `cli.rs`.
 Tables named `pivot` (`merge::is_pivot_table`) are wide cross-tabs with day-dependent plant columns: merged with `Table::concat_union` (first table's columns, then new ones, blanks); all other tables keep the strict `Table::concat`. A failed merge (any report, or the whole merge) makes `run_iteration_with` print the full summary and then return `Err` ("N merge(s) failed"), so the process exits non-zero; good workbooks stay.

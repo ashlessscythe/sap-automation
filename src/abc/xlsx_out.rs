@@ -1,5 +1,6 @@
 //! xlsx output for the ABC reports: one worksheet per table (bold, frozen header row, columns
-//! autofitted).
+//! autofitted). Cells holding a date (`yyyy-mm-dd` or `mm/dd/yyyy`, optionally with a time) are
+//! written as real Excel dates, shown as ISO.
 //! TSV stays the canonical output; the workbook is an additive convenience (plan decision 6).
 #![allow(dead_code)]
 
@@ -8,7 +9,8 @@ use super::run::RunDate;
 use super::table::Table;
 use crate::utils::cli_overrides::{self, OutputFormat};
 use anyhow::{anyhow, Context, Result};
-use rust_xlsxwriter::{Format, Workbook};
+use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
+use rust_xlsxwriter::{ExcelDateTime, Format, Workbook};
 use std::path::{Path, PathBuf};
 
 /// Excel sheet-name limit.
@@ -103,9 +105,50 @@ fn numeric_columns(t: &Table) -> Vec<bool> {
         .collect()
 }
 
+/// Width of a column holding date + time, which autofit sizes for a date only.
+const DATETIME_COLUMN_PIXELS: u32 = 130;
+
+/// `s` as an Excel date when the WHOLE cell is `yyyy-mm-dd` or `mm/dd/yyyy`, optionally followed
+/// by ` hh:mm:ss`. The flag says whether it has a time. Anything else (also `00/00/0000`, years
+/// Excel can't hold, text that merely contains a date) is `None` and stays text.
+fn parse_date_cell(s: &str) -> Option<(ExcelDateTime, bool)> {
+    let (day, time) = match s.split_once(' ') {
+        Some((d, t)) => (d, Some(t)),
+        None => (s, None),
+    };
+    let b = day.as_bytes();
+    // chrono alone would also take one-digit months and short years
+    let digits = |skip: [usize; 2]| {
+        b.iter()
+            .enumerate()
+            .all(|(i, c)| skip.contains(&i) || c.is_ascii_digit())
+    };
+    let format = match b.len() {
+        10 if b[4] == b'-' && b[7] == b'-' && digits([4, 7]) => "%Y-%m-%d",
+        10 if b[2] == b'/' && b[5] == b'/' && digits([2, 5]) => "%m/%d/%Y",
+        _ => return None,
+    };
+    let date = NaiveDate::parse_from_str(day, format).ok()?;
+    let year = u16::try_from(date.year()).ok().filter(|y| *y >= 1900)?;
+    let excel = ExcelDateTime::from_ymd(year, date.month() as u8, date.day() as u8).ok()?;
+    match time {
+        None => Some((excel, false)),
+        Some(t) if t.len() == 8 => {
+            let t = NaiveTime::parse_from_str(t, "%H:%M:%S").ok()?;
+            let excel = excel
+                .and_hms(t.hour() as u16, t.minute() as u8, t.second())
+                .ok()?;
+            Some((excel, true))
+        }
+        Some(_) => None,
+    }
+}
+
 fn build(sheets: &[(&str, &Table)]) -> Result<Workbook> {
     let mut wb = Workbook::new();
     let bold = Format::new().set_bold();
+    let date_format = Format::new().set_num_format("yyyy-mm-dd");
+    let datetime_format = Format::new().set_num_format("yyyy-mm-dd hh:mm:ss");
     let names: Vec<&str> = sheets.iter().map(|(n, _)| *n).collect();
     let names = unique_sheet_names(&names);
     for ((_, t), name) in sheets.iter().zip(&names) {
@@ -117,6 +160,7 @@ fn build(sheets: &[(&str, &Table)]) -> Result<Workbook> {
             ws.write_string_with_format(0, c as u16, h, &bold)
                 .map_err(|e| anyhow!("sheet '{name}': {e}"))?;
         }
+        let mut timed = vec![false; t.headers.len()];
         for (i, row) in t.rows.iter().enumerate() {
             let r = (i + 1) as u32;
             for (c, v) in row.iter().enumerate() {
@@ -126,6 +170,15 @@ fn build(sheets: &[(&str, &Table)]) -> Result<Workbook> {
                 let res = if numeric[c] {
                     // is_plain_number guarantees a valid f64.
                     ws.write_number(r, c as u16, v.parse::<f64>().unwrap_or(0.0))
+                } else if let Some((date, has_time)) = parse_date_cell(v) {
+                    // per cell: a `Total` or `x` in the same column does not turn it to text
+                    timed[c] |= has_time;
+                    let format = if has_time {
+                        &datetime_format
+                    } else {
+                        &date_format
+                    };
+                    ws.write_datetime_with_format(r, c as u16, &date, format)
                 } else {
                     ws.write_string(r, c as u16, v)
                 };
@@ -137,6 +190,10 @@ fn build(sheets: &[(&str, &Table)]) -> Result<Workbook> {
         // always: every workbook (single run, merged, rebuilt offline) comes out autofitted
         ws.set_autofit_max_width(AUTOFIT_MAX_PIXELS);
         ws.autofit();
+        for (c, _) in timed.iter().enumerate().filter(|(_, timed)| **timed) {
+            ws.set_column_width_pixels(c as u16, DATETIME_COLUMN_PIXELS)
+                .map_err(|e| anyhow!("sheet '{name}': {e}"))?;
+        }
     }
     Ok(wb)
 }
@@ -323,6 +380,41 @@ mod tests {
         assert!(width(2) > width(1), "{w:?}");
         assert!(width(3) > width(2), "{w:?}");
         assert!(width(3) < 100.0, "capped: {w:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn date_cells_are_excel_dates() {
+        let dir = std::env::temp_dir().join(format!("xlsx_dates_{}", std::process::id()));
+        let path = dir.join("dates.xlsx");
+        let t = Table::new(
+            "t",
+            s(&["created_on", "datetime", "text"]),
+            vec![
+                s(&["2026-11-05", "2026-11-05 13:45:10", "10/19/2026 1500"]),
+                s(&["11/05/2026", "", "00/00/0000"]),
+                s(&["Total", "", "2026-1-5"]),
+            ],
+        );
+        write_workbook(&path, &[("t", &t)]).unwrap();
+        let mut wb: Xlsx<_> = open_workbook(&path).unwrap();
+        let r = wb.worksheet_range("t").unwrap();
+        // 2026-11-05 is Excel serial 46331, from either input format
+        let serial = |row: usize, col: usize| match r.get((row, col)) {
+            Some(Data::DateTime(d)) => d.as_f64(),
+            other => panic!("expected a date at {row},{col}, got {other:?}"),
+        };
+        assert_eq!(serial(1, 0), 46331.0);
+        assert_eq!(serial(2, 0), 46331.0);
+        assert!((serial(1, 1) - (46331.0 + 49510.0 / 86400.0)).abs() < 1e-6);
+        for (row, col, text) in [
+            (3, 0, "Total"),
+            (1, 2, "10/19/2026 1500"),
+            (2, 2, "00/00/0000"),
+            (3, 2, "2026-1-5"),
+        ] {
+            assert_eq!(r.get((row, col)), Some(&Data::String(text.into())));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -38,11 +38,11 @@ pub struct Cli {
     /// and each report runs its single-run flow for `--run-date` in its own NEW SAP session at
     /// the same time (sessions are created and closed by the tool; max 6 per connection,
     /// counting the ones already open; export files get a `-s<N>` session tag). Accepts bare /
-    /// `true` / `1` / `yes`. Opt-in: several `--rname` without it is an error. The number of
+    /// `true` / `1` / `yes`. Opt-in: without it several reports run one after another. The number of
     /// sessions follows the work: one per `--rname`, or with `--loop` one per day of the range
     /// (at most 6, fewer if some windows are already open); `--conn-count` sets it explicitly.
     /// Not combinable with `--no-sap`, `--skip-existing`, `--with-prereqs` or `--use-clipboard`
-    /// (one shared Windows clipboard); several `--rname` can't be combined with `--loop`.
+    /// (one shared Windows clipboard); parallel several `--rname` can't be combined with `--loop`.
     #[arg(
         long = "multi-conn",
         value_name = "BOOL",

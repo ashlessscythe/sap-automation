@@ -177,7 +177,7 @@ The file extension drives the parser:
 
 | Flag | Meaning |
 | --- | --- |
-| `--rname=<name>` | Report to run. `mustgo`, `xdock`, `toyota`, `misc`, `k2xx`, `relabel` and `repack` have a runner today (case-insensitive). Unknown names fail with the list of known reports. |
+| `--rname=<name>` | Report to run. `mustgo`, `xdock`, `toyota`, `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del` and `nc_masterpack` have a runner today (case-insensitive). Several names: see `--rname=<a>,<b>,...` below. Unknown names fail with the list of known reports. |
 | `--run-date=<DATE\|A..B\|WKnn>` | `YYYY-MM-DD`, `YYYY-MM-DD..YYYY-MM-DD`, or a week `WK45` / `WK45/2026` (Sunday..Saturday, Excel WEEKNUM; the year defaults to the current year). A range or week is **one run**: VT11 gets the whole range and `export_date` becomes `WK_<n>` (a single date gives `yyyy-mm-dd`). |
 
 | `--date-range-buffer=<DAYS>` | Days added before the start and after the end of the run date range of every tcode that sets one (VT11, ZMDETPC). **Omitted**: ZMDETPC gets **3** days each side when the run is a week (`WKnn`, or the exact Sunday..Saturday range), everything else gets **0**, so a single date or other range is not widened. An explicit value (also `0`) applies to every such tcode and to single dates too. Overrides `[abc.<report>] date_range_buffer`. |
@@ -204,7 +204,7 @@ The file extension drives the parser:
 Sessions are created on the first connection and closed again when the run ends; SAP allows 6 per connection **including the windows you already have open**
 (the run stops with a clear message otherwise). They stay open for the whole run and are **reused** day after day (not respawned). Same policy as the
 sequential `--loop`: a day without data is skipped, any other error stops new days (running ones finish) and nothing is merged; with `--merge` the merge runs
-once at the end, without SAP. Several `--rname` can't be combined with `--loop`; `--no-sap` can't be combined with the parallel flags, `--skip-existing` and
+once at the end, without SAP. Several `--rname` with a parallel flag can't be combined with `--loop`; `--no-sap` can't be combined with the parallel flags, `--skip-existing` and
 `--with-prereqs` not with `--multi-conn` over several `--rname`, and `--use-clipboard` not at all (the Windows clipboard is shared by all sessions).
 On a terminal a parallel run also pins a status grid below the scrolling output (elapsed time, days done/total, and per session: state, task such as `toyota for 2026-01-09`, timer, latest log line). It is only drawn when stdout is a terminal; `SAP_NO_STATUS=1` turns it off.
 Export files written in a parallel run carry the session number, `20261112162255-s3_VT11.txt`, so two sessions running the same tcode never collide, and the
@@ -227,7 +227,7 @@ Combinations of `--with-prereqs` for a single run (`--rname=repack --run-date=<d
 | `--loop --with-prereqs` | same as `--loop` (the loop already runs the prerequisites) |
 
 `--rname` and `--run-date` require each other. Allowed with them: `--skip-sap-check`, `--keep-awake`, `--reports-dir`,
-`--date-format`, `--timezone`, `--ignore-display-error`, `--date-range-buffer`, `--use-clipboard`, `--output-format`, `--loop`, `--merge`, `--no-sap`, `--skip-existing`, `--with-prereqs`, `--output-date`, `--multi-conn`, `--conn-count`. Defaults for variants, layouts, warehouse and clean-up come from the
+`--date-format`, `--timezone`, `--ignore-display-error`, `--date-range-buffer`, `--use-clipboard`, `--output-format`, `--loop`, `--merge`, `--no-sap`, `--skip-existing`, `--with-prereqs`, `--output-date`, `--out-suffix`, `--multi-conn`, `--conn-count`. Defaults for variants, layouts, warehouse and clean-up come from the
 optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` / `[abc.inb_tsp]` / `[abc.add_del]` / `[abc.nc_masterpack]` section (see [CONFIG.md](CONFIG.md)); there are no per-tcode flags for a report.
 
 ```bash
@@ -394,7 +394,7 @@ non-zero before SAP is touched (clap errors exit with 2).
 | Condition | Error |
 | --- | --- |
 | `--rname` without `--run-date` (or the reverse) | clap: required arguments not provided |
-| `--rname` unknown or without a runner | `Invalid --rname value: unknown report '...'. Known reports: mustgo, xdock, toyota, misc, k2xx, relabel, repack` |
+| `--rname` unknown or without a runner | `Invalid --rname value: unknown report '...'. Known reports: mustgo, xdock, toyota, misc, k2xx, relabel, repack, nc_tsp, inb_tsp, add_del, nc_masterpack` |
 | `--run-date` not a date / range / week, or end before start, week outside 1-53 | `Invalid --run-date value '...': ...` |
 | `--rname` with `--run-loop`, `--run-sequence` or the run-loop / run-sequence subcommands | clap conflict / `--rname can't be combined ...` |
 | `--rname` with any per-tcode flag (`--tcode --layout --variant --export-type ... --bin-filter`) | `<flags> can't be used with --rname; ...` |

@@ -167,6 +167,18 @@ optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.
 [COMMAND_LINE_USAGE.md](COMMAND_LINE_USAGE.md). The SAP steps have not been verified on a live system yet; see the live
 verification checklist in `docs/private/abc_headless_plan.md`.
 
+#### Several reports, and a suffix for the output folders
+
+`--rname` takes a list, run in order on one SAP session with the same flags. A failed report does not stop the next
+one, and the exit code is then non-zero. `--out-suffix cs` writes to `xdock_cs`, `misc_cs`, ... instead of `xdock`,
+`misc`, which keeps the runs of a second SAP account apart (file names are unchanged; repeat the flag on reruns).
+
+```bat
+sap_automation.exe --run-date wk49 --loop --merge --skip-existing --out-suffix cs --rname xdock,misc
+sap_automation.exe --run-date wk49 --loop --merge --skip-existing --rname xdock,misc,toyota,repack
+sap_automation.exe --run-date wk49 --rname inb_tsp,nc_tsp,nc_masterpack,add_del
+```
+
 ### Per-day iteration (`--loop`, `--merge`)
 
 `--rname=<name> --run-date=<A..B|WKnn> --loop` runs the report once **per day** of the range or week (all 7 days of `WKnn`,

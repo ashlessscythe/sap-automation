@@ -10,6 +10,9 @@ use windows::Win32::Foundation::{
     CloseHandle, BOOL, HANDLE, HWND, LPARAM, TRUE, WAIT_ABANDONED, WAIT_OBJECT_0,
 };
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::Console::{
+    SetConsoleCtrlHandler, CTRL_BREAK_EVENT, CTRL_CLOSE_EVENT, CTRL_C_EVENT,
+};
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationSelectionItemPattern, TreeScope_Descendants,
@@ -67,6 +70,36 @@ impl Drop for LogonLock {
             let _ = CloseHandle(self.0);
         }
     }
+}
+
+static CTRL_HANDLER: std::sync::OnceLock<fn(u32)> = std::sync::OnceLock::new();
+
+unsafe extern "system" fn ctrl_cb(kind: u32) -> BOOL {
+    if matches!(kind, CTRL_C_EVENT | CTRL_BREAK_EVENT | CTRL_CLOSE_EVENT) {
+        if let Some(f) = CTRL_HANDLER.get() {
+            f(kind);
+            return TRUE;
+        }
+    }
+    BOOL(0)
+}
+
+/// Console Ctrl-C / Ctrl-Break / window close: call `f(kind)` (kind is `CTRL_C_EVENT` = 0,
+/// `CTRL_BREAK_EVENT` = 1, `CTRL_CLOSE_EVENT` = 2) on the OS's handler thread instead of the
+/// default "end the process". Does not fire while the terminal is in raw mode (the shell reads
+/// Ctrl-C as a key itself). One handler per process.
+pub fn on_console_ctrl(f: fn(u32)) -> Result<()> {
+    CTRL_HANDLER
+        .set(f)
+        .map_err(|_| anyhow!("a console handler is already installed"))?;
+    // SAFETY: `ctrl_cb` has the required signature and lives for the whole process.
+    unsafe { SetConsoleCtrlHandler(Some(ctrl_cb), true) }
+        .map_err(|e| anyhow!("install the console handler: {e}"))
+}
+
+/// `true` for the close-window event (the process is ended soon after the handler returns).
+pub fn is_close_event(kind: u32) -> bool {
+    kind == CTRL_CLOSE_EVENT
 }
 
 struct Search {

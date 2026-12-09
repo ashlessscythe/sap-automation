@@ -694,6 +694,20 @@ pub fn close_created() {
     }
 }
 
+/// Ctrl-C (or closing the console window) in a plain console: close the SAP window / connection
+/// this process created, then end with 130. Not used in the full-screen shell (raw mode makes
+/// Ctrl-C a key, handled in `shell/runner.rs`). Only installed with `--new-conn`.
+pub fn install_ctrl_c_cleanup() {
+    let r = crate::new_conn_win32::on_console_ctrl(|_| {
+        eprintln!("Aborted (Ctrl-C): closing what this run opened in SAP...");
+        close_created();
+        std::process::exit(130);
+    });
+    if let Err(e) = r {
+        eprintln!("Warning: Ctrl-C will not close the new SAP session: {e:#}");
+    }
+}
+
 /// Closes what was created when dropped (error return, panic unwinding, normal end).
 pub struct CloseOnDrop;
 

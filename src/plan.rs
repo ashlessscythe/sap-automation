@@ -26,6 +26,20 @@ use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 use std::time::Instant;
 
+static CANCELLED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ctrl-C was pressed in the launcher: no new step starts.
+pub fn cancelled() -> bool {
+    CANCELLED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+fn request_cancel() {
+    CANCELLED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// How long a step gets to close its SAP connection after Ctrl-C before it is killed.
+const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(45);
+
 /// Options a plan, a job and a step may all set; the closest level wins.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Inherit {
@@ -422,7 +436,7 @@ pub fn run_jobs(
                     let mut stopped = false;
                     for (si, step) in job.steps.iter().enumerate() {
                         let label = step_label(step);
-                        if stopped {
+                        if stopped || cancelled() {
                             steps.push(StepReport {
                                 label,
                                 status: StepStatus::Skipped,
@@ -523,7 +537,7 @@ impl StepRunner for ExeRunner {
             .map_err(|e| format!("cannot start the step: {e}"))?;
         let out = child.stdout.take().expect("piped");
         let err = child.stderr.take().expect("piped");
-        std::thread::scope(|s| {
+        let status = std::thread::scope(|s| {
             for pipe in [
                 Box::new(out) as Box<dyn std::io::Read + Send>,
                 Box::new(err) as Box<dyn std::io::Read + Send>,
@@ -534,8 +548,27 @@ impl StepRunner for ExeRunner {
                     }
                 });
             }
-        });
-        let status = child.wait().map_err(|e| format!("wait failed: {e}"))?;
+            // Ctrl-C reaches the children too (same console): they close their own SAP
+            // connection; only a straggler is killed after the grace period.
+            let mut cancelled_at: Option<Instant> = None;
+            loop {
+                match child.try_wait() {
+                    Ok(Some(st)) => break Ok(st),
+                    Ok(None) => {}
+                    Err(e) => break Err(format!("wait failed: {e}")),
+                }
+                if cancelled() {
+                    let t0 = *cancelled_at.get_or_insert_with(Instant::now);
+                    if t0.elapsed() > CANCEL_GRACE {
+                        let _ = child.kill();
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+        })?;
+        if cancelled() {
+            return Err("cancelled (Ctrl-C)".to_string());
+        }
         if status.success() {
             Ok(())
         } else {
@@ -594,12 +627,20 @@ pub fn run_cli(
         return Ok(());
     }
     println!(
-        "Plan `{name}` for {run_date}: {} job(s) in parallel",
+        "Plan `{name}` for {run_date}: {} job(s) in parallel (Ctrl-C closes what the steps opened)",
         selected.len()
     );
+    // Ctrl-C reaches the children as well: they close their SAP connection and end; here only
+    // the "cancelled" mark is set so no further step starts.
+    if let Err(e) = crate::new_conn_win32::on_console_ctrl(|_| request_cancel()) {
+        println!("Warning: Ctrl-C handling is off: {e:#}");
+    }
     let reports = run_jobs(&plan, &selected, run_date, &defaults, &ExeRunner);
     for l in summary(&reports) {
         println!("{l}");
+    }
+    if cancelled() {
+        bail!("cancelled (Ctrl-C)");
     }
     let bad = reports.iter().filter(|r| r.failed()).count();
     if bad > 0 {

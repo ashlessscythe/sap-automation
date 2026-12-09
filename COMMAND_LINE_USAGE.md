@@ -843,3 +843,5 @@ connection. The jobs may start together: logons take turns through a machine-wid
 SAP run (week reports such as `add_del`, `nc_tsp`, `inb_tsp`). A failed step does not stop its job unless `stop_on_error = true`; the
 exit code is non-zero if any step failed. Child output is shown with a `[login step/steps]` prefix (children have no terminal, so the logins must
 be saved: `--new-conn=logon` alone saves one). `--plan-dry-run` prints every command and starts nothing; `--plan-job` runs only some jobs.
+
+**Ctrl-C:** with `--new-conn` in a plain console (no full-screen shell) Ctrl-C, Ctrl-Break or closing the window closes the SAP window / connection that run opened, then exits with 130 (in the shell, Ctrl-C does the same as before). In `--run-plan` Ctrl-C reaches every step (same console), each closes its own connection, no further step starts, and a step that has not ended 45 s after Ctrl-C is killed; exit code is non-zero. A hard kill (Task Manager) cannot clean up.

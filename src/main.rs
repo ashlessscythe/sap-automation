@@ -219,6 +219,9 @@ fn real_main() -> anyhow::Result<()> {
     // Install CLI overrides into the process-wide slot BEFORE any config load,
     // so every `*Config::load()` call site sees the merged view.
     set_cli_overrides(overrides);
+    if sap_automation::utils::cli_overrides::new_conn() {
+        sap_automation::new_conn::install_ctrl_c_cleanup();
+    }
 
     // LT03: show the table of the last dry run again (no SAP, no shipments needed)
     if cli_overrides().lt03.show_last {

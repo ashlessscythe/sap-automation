@@ -157,15 +157,24 @@ For the full flag reference, validation rules, source-file resolution, and end-t
 
 ### ABC Headless reports
 
-`--rname=<name> --run-date=<DATE|A..B|WKnn>` runs a whole report unattended (today: `mustgo`, `xdock`, `toyota`, `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del` and `nc_masterpack`): the SAP exports are forced to
+`--rname=<name> --run-date=<DATE|A..B|WKnn>` runs a whole report unattended (today: `mustgo`, `xdock`, `toyota`, `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del`, `nc_masterpack`, `redtag` and `rma`): the SAP exports are forced to
 text with tabs, loaded, post-processed offline and written as TSV under `<reports_dir>\K2XX\<today>\mustgo\` (`mustgo`) or
 `<reports_dir>\INV\<today>\xdock\` (`xdock`: VT11, VL06O, ZMDETPC, merged `vl06o` table and plant pivot; `toyota` the same under `...\toyota\` plus a trailers table; `misc`: VT11, VL06O and a pivot of packages by shipping point, no ZMDETPC). `k2xx` writes to `<reports_dir>\K2XX\<today>\k2xx\`
-(VT11, VL06O layout `VL06O_K2XX_LAYOUT`, ZVT11 Closed, ZMDETPC; outputs `zvt11`, `vt11`, the merged `vl06o` table and a plant pivot of its `total`); it has run against live SAP and is golden-tested on real exports. `relabel` needs a single run date and the output of `k2xx` for the same date and day (it reads the `VL06O` table `k2xx` wrote); it runs ZMDESNR by deliveries and by serial / History and writes `combined`, `sn_del`, `snr_orig` and a pivot of the label counts to `<reports_dir>\K2XX\<today>\relabel\` (also run against live SAP; golden-tested on real exports). `repack` needs a single run date and the output of `k2xx` **and** `relabel` for the same date and day (the deliveries of the `VL06O` table and the `yellow` rows of `combined`); it runs ZMDESNR by deliveries excluding the yellow serials as parents and by serial / History, and writes `snr_repack`, `repack_sn` and a pivot (count by customer and plant) to `<reports_dir>\K2XX\<today>\repack\` (golden-tested on real exports; not run against live SAP yet). In the TUI they are
+(VT11, VL06O layout `VL06O_K2XX_LAYOUT`, ZVT11 Closed, ZMDETPC; outputs `zvt11`, `vt11`, the merged `vl06o` table and a plant pivot of its `total`); it has run against live SAP and is golden-tested on real exports. `relabel` needs a single run date and the output of `k2xx` for the same date and day (it reads the `VL06O` table `k2xx` wrote); it runs ZMDESNR by deliveries and by serial / History and writes `combined`, `sn_del`, `snr_orig` and a pivot of the label counts to `<reports_dir>\K2XX\<today>\relabel\` (also run against live SAP; golden-tested on real exports). `repack` needs a single run date and the output of `k2xx` **and** `relabel` for the same date and day (the deliveries of the `VL06O` table and the `yellow` rows of `combined`); it runs ZMDESNR by deliveries excluding the yellow serials as parents and by serial / History, and writes `snr_repack`, `repack_sn` and a pivot (count by customer and plant) to `<reports_dir>\K2XX\<today>\repack\` (golden-tested on real exports; has run against live SAP). In the TUI they are
 the first entries of the **ABC Headless** submenu (main menu option 30); it asks for the run date and runs the same code. There is
 deliberately **no sequence menu id** for them: the sequence runner is config-driven and has no run date. Options live in the
-optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` / `[abc.inb_tsp]` / `[abc.add_del]` / `[abc.nc_masterpack]` sections ([CONFIG.md](CONFIG.md)); flags, exit codes and file locations are in
+optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` / `[abc.inb_tsp]` / `[abc.add_del]` / `[abc.nc_masterpack]` / `[abc.redtag]` / `[abc.rma]` sections ([CONFIG.md](CONFIG.md)); flags, exit codes and file locations are in
 [COMMAND_LINE_USAGE.md](COMMAND_LINE_USAGE.md). The SAP steps have not been verified on a live system yet; see the live
 verification checklist in `docs/private/abc_headless_plan.md`.
+
+`redtag` (ZMDESNR user-activity report; one SAP run for a date, range or week) writes `zmdesnr` (one row per serial with the configured status,
+blank palletized and created by a configured user, sorted by created date) and a `pivot` (`created_on`, `plant`, `count`) to
+`<reports_dir>\ABC\<today>\redtag\`. It needs `created_by` in `[abc.redtag]` and `[layouts.ZMDESNR.rtg]`; it has run against live SAP.
+
+`rma` (VT11 -> VL06O -> ZVT11 Closed -> ZMDETPC; one SAP run per step for a date, range or week) writes `zvt11`, `vl06o` (one row per
+delivery with the shipment end `date` and the pallet `total`), `vt11` and a `pivot` (`date`, ship-to name, `plant`, `total`) to
+`<reports_dir>\ABC\<today>\rma\`. `[abc.rma] date_field` selects VT11 by actual shipment end (default) or creation date. It has not run
+against live SAP yet.
 
 #### Several reports, and a suffix for the output folders
 
@@ -200,8 +209,8 @@ submenu asks for both (y/N).
 * **`weekly_pivot` sheet:** every merged workbook gets one extra computed sheet **after** the report's own sheets (plain values, not a native
   PivotTable): rows = one per day (`export_date` if the source table has it, else the ISO `run_date`; ascending when ISO, otherwise first-appearance
   order), columns = the plants A-Z (case-insensitive; a blank plant is `(blank)`, last), cells = the same measure as the report's per-day pivot
-  (`total` summed over `vl06o` for xdock/toyota/k2xx, `number_of_packages` for misc, `_of_labels` over `combined` for relabel, row count over
-  `snr_repack` / `snr_copy` for repack / mustgo; relabel and repack drop the customer dimension here), `0` for empty combinations, plus a `Total`
+  (`total` summed over `vl06o` for xdock/toyota/k2xx/rma, `number_of_packages` for misc, `_of_labels` over `combined` for relabel, row count over
+  `snr_repack` / `snr_copy` for repack / mustgo; relabel and repack drop the customer dimension here; serial count over `zmdesnr` for redtag), `0` for empty combinations, plus a `Total`
   column and row. If the source table is empty or lacks a column the sheet is skipped with a note and the merge still succeeds.
 * **Failures:** a day with no data (`NO DATA`) is logged and skipped (the rest of that day's chain is not run); any other error stops
   the whole iteration, **no merge** is written and the per-day files already written stay. A summary lists the days done, skipped

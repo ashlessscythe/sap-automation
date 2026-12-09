@@ -67,6 +67,10 @@ pub enum Step {
     ZmdesnrUserActivityTriple,
     /// nc_masterpack: `filter_main` (tsp, ash), `filter_pal`, `stat_1` / `stat_2` lookups into `ash`.
     FilterNcMasterpack,
+    /// redtag: dedup by serial, status / palletized / user filter, sort (`zmdesnr`) + pivot.
+    FilterRedtag,
+    /// rma: format `zvt11` as add_del, one `vl06o` row per delivery, `date` looked up from `zvt11`.
+    FormatZvt11AndDate,
     /// Write output tables.
     Save,
 }
@@ -253,6 +257,34 @@ pub const ADD_DEL: ReportDef = ReportDef {
     output_tables: &["zvt11", "vl06o", "vt22", "vt11", "pivot"],
 };
 
+/// `redtag` (spec 5.15): ZMDESNR user activity (tab 7, `radP_PENSKE`) for the run date or the
+/// whole range in one SAP run -> `zmdesnr` (dedup, filter, sort by `created_on`) -> long pivot
+/// created_on x plant. No prerequisites.
+pub const REDTAG: ReportDef = ReportDef {
+    name: "redtag",
+    folder: "ABC",
+    steps: &[Step::ZmdesnrUserActivity, Step::FilterRedtag, Step::Save],
+    output_tables: &["zmdesnr", "pivot"],
+};
+
+/// `rma` (spec 5.14): VT11 (by actual end or creation date) -> VL06O -> ZVT11 Closed -> format,
+/// `date` into `vl06o` -> ZMDETPC merged into `vl06o` -> long pivot date x ship-to x plant. No
+/// prerequisites.
+pub const RMA: ReportDef = ReportDef {
+    name: "rma",
+    folder: "ABC",
+    steps: &[
+        Step::Vt11,
+        Step::Vl06o,
+        Step::Zvt11Closed,
+        Step::FormatZvt11AndDate,
+        Step::Zmdetpc,
+        Step::MergeZmdetpcPlain,
+        Step::Save,
+    ],
+    output_tables: &["zvt11", "vl06o", "vt11", "pivot"],
+};
+
 const REPORTS: &[ReportDef] = &[
     MUSTGO,
     XDOCK,
@@ -265,6 +297,8 @@ const REPORTS: &[ReportDef] = &[
     INB_TSP,
     ADD_DEL,
     NC_MASTERPACK,
+    REDTAG,
+    RMA,
 ];
 
 /// Case-insensitive lookup by rName.
@@ -556,6 +590,42 @@ mod tests {
             "2026-12-01",
             "nc_tsp",
             "11-30-2026_NC_TSP_MAIN.tsv",
+        ]
+        .iter()
+        .collect();
+        assert_eq!(p, expect);
+    }
+
+    #[test]
+    fn rma_output_path_and_chain() {
+        let def = find_report("RMA").expect("registered");
+        assert_eq!(def.folder, "ABC");
+        assert_eq!(chain("rma"), ["rma"]);
+        assert!(prerequisites("rma").is_empty());
+        assert_eq!(tables("rma"), ["zvt11", "vl06o", "vt11", "pivot"]);
+        let run = RunDate::single(d(2026, 11, 30));
+        let p = output_path(Path::new("R"), def, d(2026, 12, 1), &run, "vl06o");
+        let expect: PathBuf = ["R", "ABC", "2026-12-01", "rma", "11-30-2026_RMA_VL06O.tsv"]
+            .iter()
+            .collect();
+        assert_eq!(p, expect);
+    }
+
+    #[test]
+    fn redtag_output_path_and_chain() {
+        let def = find_report("REDTAG").expect("registered");
+        assert_eq!(def.folder, "ABC");
+        assert_eq!(chain("redtag"), ["redtag"]);
+        assert!(prerequisites("redtag").is_empty());
+        assert_eq!(tables("redtag"), ["zmdesnr", "pivot"]);
+        let run = RunDate::single(d(2026, 11, 30));
+        let p = output_path(Path::new("R"), def, d(2026, 12, 1), &run, "zmdesnr");
+        let expect: PathBuf = [
+            "R",
+            "ABC",
+            "2026-12-01",
+            "redtag",
+            "11-30-2026_REDTAG_ZMDESNR.tsv",
         ]
         .iter()
         .collect();

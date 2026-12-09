@@ -22,8 +22,10 @@ use super::k2xx_runner::K2xxSteps;
 use super::nc_masterpack_runner::NcMasterpackSteps;
 use super::nc_tsp_runner::NcTspSteps;
 use super::raw::RawOptions;
+use super::redtag_runner::RedtagSteps;
 use super::relabel_runner::RelabelSteps;
 use super::repack_runner::RepackSteps;
+use super::rma_runner::{RmaSteps, Vt11DateField};
 use super::run::RunDate;
 use super::runner::{outcome_to_output, SapSteps, StepOutput};
 use crate::lt23::LT23Params;
@@ -155,6 +157,31 @@ pub fn vt11_params(cfg: &MustgoSapConfig, date: &RunDate, target: ExportTarget) 
         date_format: cfg.date_format.clone(),
         export_target: Some(target),
         ..VT11Params::default()
+    }
+}
+
+/// `rma` VT11: [`vt11_params`] (no layout) with the report's variant; with
+/// [`Vt11DateField::Created`] the range goes into the creation date and the actual-end date is
+/// blanked.
+pub fn rma_vt11_params(
+    cfg: &MustgoSapConfig,
+    date: &RunDate,
+    variant: &str,
+    date_field: Vt11DateField,
+    target: ExportTarget,
+) -> VT11Params {
+    let base = VT11Params {
+        sap_variant_name: Some(variant.to_string()).filter(|v| !v.trim().is_empty()),
+        ..vt11_params(cfg, date, target)
+    };
+    match date_field {
+        Vt11DateField::ActualEnd => base,
+        Vt11DateField::Created => VT11Params {
+            created_range: base.closed_range,
+            closed_range: None,
+            created_only: true,
+            ..base
+        },
     }
 }
 
@@ -749,6 +776,24 @@ impl NcMasterpackSteps for RealSapSteps<'_> {
     }
 }
 
+impl RedtagSteps for RealSapSteps<'_> {
+    /// Same SAP step as `nc_tsp` (radial Report, on-the-fly layout, one Back); only the loader
+    /// key / log label differ.
+    fn redtag_report(
+        &mut self,
+        date: &RunDate,
+        variant: &str,
+        layout_columns: &[String],
+    ) -> Result<StepOutput> {
+        let (target, _) = self.target("ZMDESNR");
+        let params = nc_tsp_params(&self.cfg, date, variant, layout_columns, target);
+        let outcome =
+            crate::zmdesnr_activity::run_activity_export_outcome(self.session, &params)
+                .map_err(|e| anyhow!("zmdesnr (user activity, redtag): SAP step failed: {e}"))?;
+        finish_step(&self.cfg, "redtag", outcome)
+    }
+}
+
 impl InbTspSteps for RealSapSteps<'_> {
     fn user_activity_information(
         &mut self,
@@ -808,6 +853,50 @@ impl AddDelSteps for RealSapSteps<'_> {
         let outcome = crate::vt22::run_export_outcome(self.session, &params)
             .map_err(|e| anyhow!("vt22: SAP step failed: {e}"))?;
         finish_vt22(&self.cfg, outcome)
+    }
+
+    fn zmdetpc_summarised(
+        &mut self,
+        deliveries: &[String],
+        date: &RunDate,
+        variant: &str,
+    ) -> Result<StepOutput> {
+        InvSteps::zmdetpc_summarised(self, deliveries, date, variant)
+    }
+}
+
+impl RmaSteps for RealSapSteps<'_> {
+    fn vt11(
+        &mut self,
+        date: &RunDate,
+        variant: &str,
+        date_field: Vt11DateField,
+    ) -> Result<StepOutput> {
+        let (target, _) = self.target("VT11");
+        let params = rma_vt11_params(&self.cfg, date, variant, date_field, target);
+        let outcome = crate::vt11::run_export_outcome(self.session, &params)
+            .map_err(|e| anyhow!("vt11: SAP step failed: {e}"))?;
+        finish_step(&self.cfg, "vt11_rma", outcome)
+    }
+
+    fn vl06o_by_shipments(
+        &mut self,
+        shipments: &[String],
+        variant: &str,
+        layout: &str,
+    ) -> Result<StepOutput> {
+        K2xxSteps::vl06o_by_shipments(self, shipments, variant, layout)
+    }
+
+    fn zvt11_closed(
+        &mut self,
+        deliveries: &[String],
+        from: NaiveDate,
+        to: NaiveDate,
+        variant: &str,
+        layout: &str,
+    ) -> Result<StepOutput> {
+        K2xxSteps::zvt11_closed(self, deliveries, from, to, variant, layout)
     }
 
     fn zmdetpc_summarised(
@@ -998,6 +1087,25 @@ mod tests {
         assert!(!p.monday_include_sunday);
         assert_eq!(p.sap_variant_name.as_deref(), Some("V1"));
         assert_eq!(p.layout_row.as_deref(), Some("L1"));
+    }
+
+    #[test]
+    fn rma_vt11_date_field_mapping() {
+        let cfg = MustgoSapConfig::default();
+        let t = export_target(&cfg, "VT11", now());
+        let week = RunDate {
+            date1: d(11, 29),
+            date2: Some(d(12, 5)),
+        };
+        let p = rma_vt11_params(&cfg, &week, "V1", Vt11DateField::ActualEnd, t.clone());
+        assert_eq!(p.closed_range, Some((d(11, 29), d(12, 5))));
+        assert!(p.created_range.is_none() && !p.created_only && !p.by_date);
+        assert!(p.layout_row.is_none() && !p.monday_include_sunday);
+        assert_eq!(p.sap_variant_name.as_deref(), Some("V1"));
+        let p = rma_vt11_params(&cfg, &week, "V1", Vt11DateField::Created, t);
+        assert_eq!(p.created_range, Some((d(11, 29), d(12, 5))));
+        assert!(p.closed_range.is_none() && p.created_only && !p.by_date);
+        assert!(p.layout_row.is_none());
     }
 
     #[test]

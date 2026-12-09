@@ -244,7 +244,7 @@ entry). `repack` reads the `VL06O` table written by `k2xx` and the `combined` ta
 day from `<reports_dir>\K2XX\<today>\k2xx\` and `...\relabel\`, so `reports_dir` must be the same as for those runs. The History
 call (ZMDESNR by serial) uses the same variant and layout as the call by deliveries. The plant keys are the same as in
 `[abc.relabel]` (the alias rule is the same), `history_warehouse` is the warehouse number of the History rows that are kept
-(status `UNP`). Not run against live SAP yet.
+(status `UNP`). It has run against live SAP.
 
 ```toml
 [abc.repack]
@@ -268,7 +268,7 @@ Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.nc
 (and the ABC Headless > nc_tsp menu entry). `variant` is the ZMDESNR variant of the user-activity report (tab 7), `status` and `warehouse` are
 the required status and warehouse number of the kept rows, `excluded_containers` are container patterns (`*` and `?`, case-insensitive) that the
 first filter drops. The ZMDESNR column list comes from `[layouts.ZMDESNR.nc_mp]` (below): it is applied to the displayed list on the fly and
-**never saved**; the section is required, an empty column list or a blank title is an error. Not run against live SAP yet.
+**never saved**; the section is required, an empty column list or a blank title is an error. Run live by the owner (2026-12-01); the output matched the macro.
 
 ```toml
 [abc.nc_tsp]
@@ -281,13 +281,52 @@ excluded_containers = ["KC*"]    # default: only KC*
 columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
 ```
 
+### ABC Headless Section (`[abc.redtag]`)
+
+Same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.redtag]` > `[global]` > default). Used only by `--rname=redtag` (and the ABC Headless >
+redtag menu entry). `variant` is the ZMDESNR variant of the user-activity report (tab 7), `status` the required status of the kept rows (default `ASH`).
+`created_by` is the list of user ids whose rows are kept: it has **no default**, a missing or empty list is an error before any SAP step. The column list comes
+from `[layouts.ZMDESNR.rtg]`: applied on the fly, **never saved**; required, a blank title is an error. It has run against live SAP.
+
+```toml
+[abc.redtag]
+variant = "ZMDESNR_REDTAG_VARIANT"
+status = "ASH"
+created_by = ["USER01", "USER02"]
+
+[layouts.ZMDESNR.rtg]
+columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Time", "Delivery", "Plant", "Warehouse Number", "Created by", "Palletized", "Shipment Number"]
+```
+
+### ABC Headless Section (`[abc.rma]`)
+
+Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.rma]` > `[global]` > default). Used only by `--rname=rma`
+(and the ABC Headless > rma menu entry). `date_field` chooses the VT11 date the run date is typed into: `"actual_end"` (default, actual
+shipment end) or `"created"` (creation date; the actual shipment end fields are blanked so a variant cannot add a second date limit).
+Any other value is an error before any SAP step. `vt11_variant` (shipment list, no layout), `vl06o_variant` (optional, empty = none) /
+`vl06o_layout`, `zvt11_variant` / `zvt11_layout` / `zvt11_days` (ZVT11 Closed for the deliveries, run date +- days, default 100),
+`zmdetpc_variant`. `[layouts.VL06O.<name>]` / `[layouts.ZVT11.<name>]` are only needed for `--create-missing-layout`. Not run against
+live SAP yet.
+
+```toml
+[abc.rma]
+date_field = "actual_end"          # or "created"
+vt11_variant = "VT11_RMA_VARIANT"
+vl06o_variant = ""
+vl06o_layout = "VL06O_RMA_LAYOUT"
+zvt11_variant = "ZVT11_RMA_VARIANT"
+zvt11_layout = "ZVT11_RMA_LAYOUT"
+zvt11_days = 100
+zmdetpc_variant = "ZMDETPC_VARIANT"
+```
+
 ### ABC Headless Section (`[abc.nc_masterpack]`)
 
 Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.nc_masterpack]` > `[global]` > default). Used only by `--rname=nc_masterpack`
 (and the ABC Headless > nc_masterpack menu entry). `tsp_variant`, `ash_variant` and `pal_variant` are the three ZMDESNR user-activity variants (tab 7, one SAP
 run each), `warehouse` the warehouse number of the kept rows, `excluded_plants` and `excluded_containers` patterns (`*` and `?`, case-insensitive) that are
 dropped, `min_gross_weight` the number the gross weight must exceed. The column list comes from `[layouts.ZMDESNR.nc_mp]` (the same section as `nc_tsp`, see
-above): applied on the fly, **never saved**; required. Not run against live SAP yet.
+above): applied on the fly, **never saved**; required. It has run against live SAP.
 
 ```toml
 [abc.nc_masterpack]
@@ -306,7 +345,7 @@ Optional, same rules as the other `[abc.<report>]` sections (CLI flag > `[abc.ad
 (and the ABC Headless > add_del menu entry). Keys: `vt11_variant` / `vt11_layout` (shipment list), `vl06o_variant` (optional) / `vl06o_layout`
 (item view, kept as exported), `zvt11_variant` / `zvt11_layout` / `zvt11_days` (ZVT11 Closed for the deliveries, run date +- days, default 100),
 `vt22_variant` / `vt22_layout` (VT22 change documents; no dates are typed, the variant carries the selection window; the layout must exist in SAP,
-an unknown name is an error), `zmdetpc_variant`. No `[layouts.*]` section is needed. Not run against live SAP yet (VT22 control ids come from the macro only).
+an unknown name is an error), `zmdetpc_variant`. No `[layouts.*]` section is needed. It has run against live SAP.
 
 ```toml
 [abc.add_del]
@@ -335,7 +374,7 @@ other (`Bin`) is dropped, and an export with `Bin` but no `StorageBin` is an err
 ZMDESNR flows); the column list is then not built and `[layouts.ZMDESNR.u_activity]` is not needed (a blank value counts as not set, a non-string value is an
 error). A name SAP does not know is an error, never an export with other columns (the opt-in `--create-missing-layout` / `create_missing_layout` can create it
 from a `[layouts.ZMDESNR.<name>]` section). There is no CLI flag for it. The export columns must still be the 14 of the list (export headers `LM Serial` ... `Time Stamp`).
-Not run against live SAP yet.
+It has run against live SAP.
 
 ```toml
 [abc.inb_tsp]

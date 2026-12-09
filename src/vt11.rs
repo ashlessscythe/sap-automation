@@ -51,6 +51,10 @@ pub struct VT11Params {
     /// Headless runner: write a local text/HTML file straight to this target and read no config.
     /// `None` keeps the legacy behaviour (export type from config, else Excel).
     pub export_target: Option<ExportTarget>,
+    /// Select by creation date only (`rma`, `date_field = "created"`): `K_DATEN-LOW/HIGH` are
+    /// blanked (a variant may prefill them), no actual-end date is typed, and a `K_ERDAT` field
+    /// that cannot be set is an error. `false` keeps the behaviour of every other flow.
+    pub created_only: bool,
 }
 
 impl Default for VT11Params {
@@ -73,6 +77,7 @@ impl Default for VT11Params {
             closed_range: None,
             created_range: None,
             export_target: None,
+            created_only: false,
         }
     }
 }
@@ -284,6 +289,43 @@ pub fn high_date_text(start: NaiveDate, end: NaiveDate, fmt: &str) -> String {
     }
 }
 
+/// The `(field, LOW text, HIGH text)` entries to type into the selection screen, in order.
+pub fn date_entries(params: &VT11Params, date_fmt: &str) -> Vec<(&'static str, String, String)> {
+    // Set date fields based on by_date parameter
+    let date_field = if params.by_created_date {
+        "K_ERDAT"
+    } else {
+        "K_DATEN"
+    };
+    // Explicit per-field ranges (--vt11-closed-date / --vt11-created-date) win over the
+    // generic by_date range when they target the same field.
+    let mut date_fields: Vec<(&'static str, NaiveDate, NaiveDate)> = Vec::new();
+    if params.by_date {
+        date_fields.push((date_field, params.start_date, params.end_date));
+    }
+    for (field, range) in [
+        ("K_DATEN", params.closed_range),
+        ("K_ERDAT", params.created_range),
+    ] {
+        if let Some((s, e)) = range {
+            date_fields.retain(|(f, _, _)| *f != field);
+            date_fields.push((field, s, e));
+        }
+    }
+    let mut out = Vec::new();
+    if params.created_only {
+        date_fields.retain(|(f, _, _)| *f != "K_DATEN");
+        out.push(("K_DATEN", String::new(), String::new()));
+    }
+    for (field, s, e) in date_fields {
+        let eff = effective_start_date(s, params.monday_include_sunday);
+        let low = crate::utils::config_ops::format_date_with(date_fmt, eff);
+        let high = high_date_text(eff, e, date_fmt);
+        out.push((field, low, high));
+    }
+    out
+}
+
 /// Open the multi-select popup behind `button_id`, paste `values` (distinct, normalised,
 /// blank-free) and confirm. Returns `Ok(false)` if the popup or paste failed.
 fn paste_multi_values(session: &GuiSession, button_id: &str, values: &[String]) -> Result<bool> {
@@ -453,41 +495,25 @@ pub fn run_export_outcome(session: &GuiSession, params: &VT11Params) -> Result<E
         }
     }
 
-    // Set date fields based on by_date parameter
-    let date_field = if params.by_created_date {
-        "K_ERDAT"
-    } else {
-        "K_DATEN"
-    };
-    // Explicit per-field ranges (--vt11-closed-date / --vt11-created-date) win over the
-    // generic by_date range when they target the same field.
-    let mut date_fields: Vec<(&str, NaiveDate, NaiveDate)> = Vec::new();
-    if params.by_date {
-        date_fields.push((date_field, params.start_date, params.end_date));
-    }
-    for (field, range) in [
-        ("K_DATEN", params.closed_range),
-        ("K_ERDAT", params.created_range),
-    ] {
-        if let Some((s, e)) = range {
-            date_fields.retain(|(f, _, _)| *f != field);
-            date_fields.push((field, s, e));
-        }
-    }
-    for (field, s, e) in date_fields {
-        let eff = effective_start_date(s, params.monday_include_sunday);
-        let low = crate::utils::config_ops::format_date_with(date_fmt, eff);
-        let high = high_date_text(eff, e, date_fmt);
+    for (field, low, high) in date_entries(params, date_fmt) {
         println!("Setting {field} to {low} .. {high}");
         for (suffix, text) in [("LOW", low), ("HIGH", high)] {
+            let mut set = false;
             if let Ok(txt) = session.find_by_id(format!("wnd[0]/usr/ctxt{field}-{suffix}")) {
                 if let Some(text_field) = txt.downcast::<GuiCTextField>() {
                     text_field.set_text(text)?;
+                    set = true;
                 } else {
                     println!("Error with txt.downcast for {field}-{suffix}");
                 }
             } else {
                 println!("Error with find_by_id for {field}-{suffix}");
+            }
+            // creation-date selection: without the field the run would not be limited by date
+            if !set && params.created_only && field == "K_ERDAT" {
+                return Ok(ExportOutcome::Error(format!(
+                    "VT11: cannot set the creation date field {field}-{suffix} (hidden by the variant?)"
+                )));
             }
         }
     }
@@ -1227,6 +1253,44 @@ mod tests {
         assert_eq!(effective_start_date(d(2026, 11, 9), true), d(2026, 11, 8));
         assert_eq!(effective_start_date(d(2026, 11, 9), false), d(2026, 11, 9));
         assert_eq!(effective_start_date(d(2026, 11, 10), true), d(2026, 11, 10));
+    }
+
+    #[test]
+    fn date_entries_default_and_created_only() {
+        let range = (d(2026, 11, 29), d(2026, 12, 5));
+        let p = VT11Params {
+            closed_range: Some(range),
+            ..VT11Params::default()
+        };
+        assert_eq!(
+            date_entries(&p, "yyyy-mm-dd"),
+            [("K_DATEN", "2026-11-29".into(), "2026-12-05".into())]
+        );
+        // legacy creation-date range: K_DATEN is not touched
+        let p = VT11Params {
+            created_range: Some(range),
+            ..VT11Params::default()
+        };
+        assert_eq!(
+            date_entries(&p, "yyyy-mm-dd"),
+            [("K_ERDAT", "2026-11-29".into(), "2026-12-05".into())]
+        );
+        // created only: K_DATEN is blanked, also when a closed range was given
+        let p = VT11Params {
+            created_range: Some((d(2026, 11, 30), d(2026, 11, 30))),
+            closed_range: Some(range),
+            created_only: true,
+            ..VT11Params::default()
+        };
+        assert_eq!(
+            date_entries(&p, "yyyy-mm-dd"),
+            [
+                ("K_DATEN", String::new(), String::new()),
+                ("K_ERDAT", "2026-11-30".into(), String::new()),
+            ]
+        );
+        // nothing selected: nothing typed
+        assert!(date_entries(&VT11Params::default(), "yyyy-mm-dd").is_empty());
     }
 
     #[test]

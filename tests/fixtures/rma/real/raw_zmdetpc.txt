@@ -1,0 +1,11 @@
+Track Pallet Count
+Company Name
+
+User       :			USR000
+Run Date   :			2026-12-08
+Run Time   :			11:45:51
+
+	Delivery	Pallet		Child
+
+	8000000011	   10		   0
+	8000000012	    9		   0

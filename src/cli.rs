@@ -1175,6 +1175,28 @@ mod rname_tests {
     }
 
     #[test]
+    fn rma_accepts_single_range_week_and_loop() {
+        for date in ["2026-11-30", "2026-11-29..2026-12-05", "WK49"] {
+            let arg = format!("--run-date={date}");
+            let o = ov(&["--rname=rma", &arg]).unwrap();
+            assert_eq!(o.rname.as_deref(), Some("rma"));
+        }
+        assert!(ov(&["--rname=rma", "--run-date=WK49", "--loop", "--merge"]).is_ok());
+        assert!(crate::abc::dispatch::check_report("rma").is_ok());
+    }
+
+    #[test]
+    fn redtag_accepts_single_range_week_and_loop() {
+        for date in ["2026-11-30", "2026-11-29..2026-12-05", "WK49"] {
+            let arg = format!("--run-date={date}");
+            let o = ov(&["--rname=redtag", &arg]).unwrap();
+            assert_eq!(o.rname.as_deref(), Some("redtag"));
+        }
+        assert!(ov(&["--rname=redtag", "--run-date=WK49", "--loop", "--merge"]).is_ok());
+        assert!(crate::abc::dispatch::check_report("redtag").is_ok());
+    }
+
+    #[test]
     fn nc_masterpack_accepts_single_range_week_and_loop() {
         for date in ["2026-11-30", "2026-11-24..2026-11-30", "WK48/2026"] {
             let arg = format!("--run-date={date}");

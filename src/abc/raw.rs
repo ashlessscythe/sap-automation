@@ -339,6 +339,35 @@ pub const VT11_ADD_DEL_ALIASES: &[(&str, &str)] = &[
     ("actshipend", "actualshipmentend"),
     ("acshet", "actshipmnt_end_time"),
 ];
+/// VT11 default list of `rma` (variant, no layout): short list titles -> the names of the macro
+/// sheet. The two columns titled `S` are resolved by position in [`resolve_vt11_rma_status`].
+pub const VT11_RMA_ALIASES: &[(&str, &str)] = &[
+    ("shipment", "shipment_number"),
+    ("shty", "shipment_type"),
+    ("tppt", "transportplanningpt"),
+    ("c", "shpmt_compl_type"),
+    ("st", "shipping_type"),
+    ("pl", "prellegshiptype"),
+    ("sl", "subsequntlegshiptype"),
+    ("l", "leg_indicator"),
+    ("sc", "shipping_conditions"),
+    ("route", "shipment_route"),
+    ("description", "descripof_shipment"),
+    ("servcagent", "service_agent"),
+];
+
+/// The list has TWO columns titled `S`: the first is the service level, the second the overall
+/// transport status. A list with any other number of them is left alone.
+fn resolve_vt11_rma_status(t: &mut Table) {
+    let s: Vec<usize> = (0..t.headers.len())
+        .filter(|&i| t.headers[i] == "s")
+        .collect();
+    if let [first, second] = s[..] {
+        t.headers[first] = "service_level".to_string();
+        t.headers[second] = "ovtransport_status".to_string();
+    }
+}
+
 pub const VL06O_ALIASES: &[(&str, &str)] = &[
     ("shipto", "shipto_party"),
     ("gm", "total_gds_mvt_stat"),
@@ -348,6 +377,7 @@ pub const VL06O_ALIASES: &[(&str, &str)] = &[
     ("delivdate", "deliv_datefromto"),
     ("su", "sales_unit"),
     ("wun", "unit_of_weight"),
+    ("soldto_pt", "soldto_party"),
 ];
 pub const ZMDESNR_ALIASES: &[(&str, &str)] = &[
     ("lm_serial", "lm_serial_number"),
@@ -386,6 +416,8 @@ pub const ZVT11_ALIASES: &[(&str, &str)] = &[
     ("delivery_number", "delivery"),
     ("plnt", "plant"),
     ("shipment_e", "shipment_end_date"),
+    // `rma` layout: the ship-to name title is cut to `Ship To/Fr`
+    ("ship_tofr", "ship_tofrom_name"),
 ];
 /// ZMDESNR user-activity report (`nc_tsp`, layout `nc_mp`): the list titles already sanitise to the
 /// canonical names (`Serial #` -> `serial_`, `Created on` -> `created_on`, ...).
@@ -412,8 +444,8 @@ pub const LT23_ALIASES: &[(&str, &str)] = &[
     ("cs", "confirmation_status"),
 ];
 
-/// Load + rename in one go. `tcode` is `vt11`, `vt11_inv` (INV list layout), `vt11_add_del`, `vl06o`, `zmdesnr`,
-/// `lt23`, `zmdetpc`, `zvt11`, `nc_tsp`, `nc_masterpack` (same as `nc_tsp`) or `inb_tsp`.
+/// Load + rename in one go. `tcode` is `vt11`, `vt11_inv` (INV list layout), `vt11_add_del`, `vt11_rma`, `vl06o`, `zmdesnr`,
+/// `lt23`, `zmdetpc`, `zvt11`, `nc_tsp`, `nc_masterpack`, `redtag` (both same as `nc_tsp`) or `inb_tsp`.
 pub fn load_export_canonical(
     tcode: &str,
     name: &str,
@@ -424,12 +456,13 @@ pub fn load_export_canonical(
         "vt11" => VT11_ALIASES,
         "vt11_inv" => VT11_INV_ALIASES,
         "vt11_add_del" => VT11_ADD_DEL_ALIASES,
+        "vt11_rma" => VT11_RMA_ALIASES,
         "vl06o" => VL06O_ALIASES,
         "zmdesnr" => ZMDESNR_ALIASES,
         "lt23" => LT23_ALIASES,
         "zmdetpc" => ZMDETPC_ALIASES,
         "zvt11" => ZVT11_ALIASES,
-        "nc_tsp" | "nc_masterpack" => NC_TSP_ALIASES,
+        "nc_tsp" | "nc_masterpack" | "redtag" => NC_TSP_ALIASES,
         "inb_tsp" => INB_TSP_ALIASES,
         other => return Err(anyhow!("no header aliases known for tcode '{other}'")),
     };
@@ -438,7 +471,10 @@ pub fn load_export_canonical(
         resolve_inb_tsp_bin(&mut t)?;
     }
     rename_headers(&mut t, aliases);
-    if tcode == "nc_tsp" || tcode == "nc_masterpack" {
+    if tcode == "vt11_rma" {
+        resolve_vt11_rma_status(&mut t);
+    }
+    if matches!(tcode, "nc_tsp" | "nc_masterpack" | "redtag") {
         drop_list_marker_column(&mut t);
     }
     Ok(t)

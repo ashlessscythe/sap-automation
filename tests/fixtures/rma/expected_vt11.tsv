@@ -1,0 +1,4 @@
+shipment_number	shipment_type	transportplanningpt	shpmt_compl_type	service_level	shipping_type	prellegshiptype	subsequntlegshiptype	leg_indicator	shipping_conditions	shipment_route	trailer_number	seal_number_1	seal_number_2	descripof_shipment	ovtransport_status	service_agent
+24000103	Z001	TP01	1	1	M			4	2	0	QX48213	XYZ100000001	ABCDE11F22PL01XXRMA	12/04/20261300	7	AGT2
+24000102	Z001	TP01	1	1	M			4	2	0	QX48213	XYZ100000001	ABCDE11F22PL01XXRMA	12/04/20261300	7	AGT2
+24000101	Z001	TP01	1	1	M			4	2	0	KLM60417	XYZ100000002	ABCDF33F44PL02XXRMA	12/04/20261500	7	AGT1

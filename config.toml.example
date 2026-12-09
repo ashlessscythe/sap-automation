@@ -156,6 +156,16 @@ vt22_variant = "VT22_ADD_DEL_VARIANT"            # VT22 gets no dates: the varia
 vt22_layout = "VT22_ADD_DEL_LAYOUT"        # saved VT22 layout (must exist in SAP)
 zmdetpc_variant = "ZMDETPC_VARIANT"
 
+[abc.rma]                          # VT11 -> VL06O -> ZVT11 Closed -> ZMDETPC
+date_field = "actual_end"          # VT11 date selection: "actual_end" (default) or "created" (creation date)
+vt11_variant = "VT11_RMA_VARIANT"
+vl06o_variant = ""                 # optional; empty = no variant
+vl06o_layout = "VL06O_RMA_LAYOUT"
+zvt11_variant = "ZVT11_RMA_VARIANT"
+zvt11_layout = "ZVT11_RMA_LAYOUT"
+zvt11_days = 100                   # ZVT11 Closed window: run date +- this many days
+zmdetpc_variant = "ZMDETPC_VARIANT"
+
 [abc.relabel]
 zmdesnr_variant = "ZMDESNR_RELABEL_VARIANT"
 zmdesnr_layout = "ZMDESNR_RELABEL_LAYOUT"
@@ -209,6 +219,15 @@ excluded_containers = ["KC*"]       # container patterns (* and ?) dropped by th
 # Column titles of the on-the-fly layout of nc_tsp (applied to the list, never saved in SAP)
 [layouts.ZMDESNR.nc_mp]
 columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Delivery", "Plant", "Warehouse Number", "Gross Weight", "Container"]
+
+[abc.redtag]                        # ZMDESNR user-activity report (tab 7); needs [layouts.ZMDESNR.rtg] below
+variant = "ZMDESNR_REDTAG_VARIANT"
+status = "ASH"                      # kept rows have this status (and a blank "Palletized")
+created_by = ["USER01", "USER02"]   # REQUIRED, no default: keep rows created by these users
+
+# Column titles of the on-the-fly layout of redtag (applied to the list, never saved in SAP)
+[layouts.ZMDESNR.rtg]
+columns = ["Serial #", "Pallet", "Parent serial number", "Storage Location", "Status", "Customer Name", "Storage Bin", "Material Number", "Qty", "Part Description", "Created on", "Time", "Delivery", "Plant", "Warehouse Number", "Created by", "Palletized", "Shipment Number"]
 
 [abc.nc_masterpack]                 # three ZMDESNR exports (one SAP run per variant) -> tables tsp / pal / ash; needs [layouts.ZMDESNR.nc_mp] above
 tsp_variant = "ZMDESNR_NC_MP_TSP_VARIANT"

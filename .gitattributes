@@ -29,3 +29,5 @@ tests/fixtures/nc_tsp/real/** -text
 tests/fixtures/inb_tsp/real/** -text
 tests/fixtures/add_del/real/** -text
 tests/fixtures/nc_masterpack/real/** -text
+tests/fixtures/redtag/real/** -text
+tests/fixtures/rma/real/** -text

@@ -73,6 +73,7 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
             Measure::CountNonBlank("lm_serial_number"),
         ),
         "nc_tsp" => s("main", "plant", Measure::CountNonBlank("storage_bin")),
+        "redtag" => s("zmdesnr", "plant", Measure::CountNonBlank("serial_")),
         // The per-day `pivot` of inb_tsp is already wide; the weekly one is computed from the
         // merged `filtered` rows (no `export_date`, so the ISO `run_date` rows are used).
         "inb_tsp" => s(
@@ -83,6 +84,9 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
         // add_del: the per-day pivot is long (date, plant, total); the weekly one sums the
         // merged `zvt11` rows (no `export_date`, so the ISO `run_date` rows are used).
         "add_del" => s("zvt11", "plant", Measure::Sum("total")),
+        // rma: the per-day pivot is long (date, ship-to, plant, total); the weekly one sums the
+        // merged `vl06o` rows by plant.
+        "rma" => s("vl06o", "plant", Measure::Sum("total")),
         // nc_masterpack: its pivot is filtered to stat_2 = PAL, no plain weekly measure fits: no weekly sheet.
         "nc_masterpack" => None,
         _ => None,

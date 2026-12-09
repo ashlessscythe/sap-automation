@@ -51,6 +51,21 @@
 //! warehouse = "E01"                  # warehouse number of the kept rows
 //! excluded_containers = ["KC*"]      # container patterns (* and ?) dropped by the first filter
 //!
+//! [abc.redtag]                       # needs [layouts.ZMDESNR.rtg] (column titles, built on the fly, never saved)
+//! variant = "ZMDESNR_REDTAG_VARIANT"
+//! status = "ASH"                     # rows with this status (and blank palletized) are kept
+//! created_by = ["USER01", "USER02"]  # REQUIRED, no default: rows created by these users are kept
+//!
+//! [abc.rma]                          # VT11 -> VL06O -> ZVT11 Closed -> ZMDETPC (placeholders; real names only in config.toml)
+//! date_field = "actual_end"          # VT11 date selection: "actual_end" (default) or "created"; anything else is an error
+//! vt11_variant = "VT11_RMA_VARIANT"
+//! vl06o_variant = ""                 # optional; empty = no variant
+//! vl06o_layout = "VL06O_RMA_LAYOUT"
+//! zvt11_variant = "ZVT11_RMA_VARIANT"
+//! zvt11_layout = "ZVT11_RMA_LAYOUT"
+//! zvt11_days = 100                   # ZVT11 Closed dates = run date -/+ this many days
+//! zmdetpc_variant = "ZMDETPC_VARIANT"
+//!
 //! [abc.nc_masterpack]                # needs [layouts.ZMDESNR.nc_mp]; three ZMDESNR exports (one SAP run per variant), tables tsp / pal / ash / pivot (ash rows with stat_2 = PAL)
 //! tsp_variant = "ZMDESNR_NC_MP_TSP_VARIANT"
 //! ash_variant = "ZMDESNR_NC_MP_ASH_VARIANT"
@@ -110,11 +125,14 @@ use super::nc_masterpack_runner::{run_nc_masterpack, NcMasterpackSelection, NcMa
 use super::nc_tsp::NcTspRules;
 use super::nc_tsp_runner::{run_nc_tsp, NcTspSelection, NcTspSummary};
 use super::raw::RawOptions;
+use super::redtag::RedtagRules;
+use super::redtag_runner::{run_redtag, RedtagSelection, RedtagSummary};
 use super::registry;
 use super::relabel::{FourLabelRule, RelabelRules};
 use super::relabel_runner::{run_relabel, RelabelSelection, RelabelSummary};
 use super::repack::RepackRules;
 use super::repack_runner::{run_repack, RepackSelection, RepackSummary};
+use super::rma_runner::{run_rma, RmaSelection, RmaSummary, Vt11DateField};
 use super::run::RunDate;
 use super::runner::{run_mustgo, NoDataError, OutputSpec, RunSummary};
 use anyhow::{anyhow, Result};
@@ -571,6 +589,86 @@ pub fn nc_tsp_summary_lines(name: &str, date: &RunDate, s: &NcTspSummary) -> Vec
     v
 }
 
+/// Name of the on-the-fly ZMDESNR layout of `redtag` (`[layouts.ZMDESNR.rtg]`, never saved to SAP).
+pub const REDTAG_LAYOUT: &str = "rtg";
+
+/// Effective settings of a `redtag` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedRedtag {
+    /// Export/session settings shared with `mustgo` (its VT11/ZMDESNR/LT23 names are unused).
+    pub cfg: MustgoSapConfig,
+    pub sel: RedtagSelection,
+    /// Root of the outputs (`<reports_dir>\ABC\<today>\redtag\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// CLI > `[abc.redtag]` > `[global]` > defaults. `created_by` has no default: a missing or empty
+/// list is an error. The layout columns come from `[layouts.ZMDESNR.rtg]`, with the same rules as
+/// the `nc_tsp` layout.
+pub fn resolve_redtag(
+    input: &ResolveInput,
+    layouts: &crate::utils::layout_store::LayoutStore,
+) -> Result<ResolvedRedtag> {
+    let base = resolve_mustgo(input);
+    let spec = layouts
+        .lookup("ZMDESNR", REDTAG_LAYOUT)
+        .map_err(|e| anyhow!("redtag needs the on-the-fly layout: {e}"))?;
+    if spec.columns.is_empty() {
+        return Err(anyhow!(
+            "[layouts.ZMDESNR.{REDTAG_LAYOUT}] has no columns (redtag needs the column list)"
+        ));
+    }
+    if spec.columns.iter().any(|c| c.trim().is_empty()) {
+        return Err(anyhow!(
+            "[layouts.ZMDESNR.{REDTAG_LAYOUT}] contains a blank column title (not supported by redtag)"
+        ));
+    }
+    let created_by = str_list(&input.section, "created_by").ok_or_else(|| {
+        anyhow!("redtag: [abc.redtag] created_by is missing or empty (an array of SAP user ids)")
+    })?;
+    let d = RedtagSelection::default();
+    let sel = RedtagSelection {
+        variant: s(&input.section, "variant").unwrap_or(d.variant),
+        layout_columns: spec.columns.clone(),
+        rules: RedtagRules {
+            status: s(&input.section, "status").unwrap_or(d.rules.status),
+            created_by,
+        },
+    };
+    Ok(ResolvedRedtag {
+        cfg: base.cfg,
+        sel,
+        reports_dir: base.reports_dir,
+    })
+}
+
+/// Resolve `redtag` from the CLI overrides and `config.toml` (`[abc.redtag]`, `[layouts.*]`).
+pub fn resolve_redtag_from_environment() -> Result<ResolvedRedtag> {
+    resolve_redtag(
+        &environment_input("redtag"),
+        &crate::utils::layout_store::LayoutStore::load(),
+    )
+}
+
+/// Printable summary lines of a finished `redtag` run.
+pub fn redtag_summary_lines(name: &str, date: &RunDate, s: &RedtagSummary) -> Vec<String> {
+    let (a, z) = date.as_range();
+    let range = if a == z {
+        a.to_string()
+    } else {
+        format!("{a}..{z}")
+    };
+    let mut v = vec![
+        format!("{name} finished (date {range})"),
+        format!(
+            "  rows: export {}, zmdesnr {}, pivot {} ({} plants)",
+            s.raw_rows, s.zmdesnr_rows, s.pivot_rows, s.plants
+        ),
+    ];
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
 /// Effective settings of an `nc_masterpack` run.
 #[derive(Debug, Clone)]
 pub struct ResolvedNcMasterpack {
@@ -854,6 +952,71 @@ pub fn add_del_summary_lines(name: &str, s: &AddDelSummary) -> Vec<String> {
     v
 }
 
+/// Effective settings of an `rma` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedRma {
+    /// Export/session settings shared with `mustgo` (its VT11/ZMDESNR/LT23 names are unused).
+    pub cfg: MustgoSapConfig,
+    pub sel: RmaSelection,
+    /// Root of the outputs (`<reports_dir>\ABC\<today>\rma\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// CLI > `[abc.rma]` > `[global]` > defaults (neutral placeholders). A `date_field` other than
+/// `actual_end` / `created` is an error; a negative `zvt11_days` is ignored.
+pub fn resolve_rma(input: &ResolveInput) -> Result<ResolvedRma> {
+    let base = resolve_mustgo(input);
+    let d = RmaSelection::default();
+    let date_field = match input.section.as_ref().and_then(|v| v.get("date_field")) {
+        None => d.date_field,
+        Some(v) => v.as_str().and_then(Vt11DateField::parse).ok_or_else(|| {
+            anyhow!("rma: [abc.rma] date_field must be \"actual_end\" or \"created\", not {v}")
+        })?,
+    };
+    let sel = RmaSelection {
+        date_field,
+        vt11_variant: s(&input.section, "vt11_variant").unwrap_or(d.vt11_variant),
+        vl06o_variant: s(&input.section, "vl06o_variant").unwrap_or(d.vl06o_variant),
+        vl06o_layout: s(&input.section, "vl06o_layout").unwrap_or(d.vl06o_layout),
+        zvt11_variant: s(&input.section, "zvt11_variant").unwrap_or(d.zvt11_variant),
+        zvt11_layout: s(&input.section, "zvt11_layout").unwrap_or(d.zvt11_layout),
+        zvt11_days: int(&input.section, "zvt11_days")
+            .filter(|n| *n >= 0)
+            .unwrap_or(d.zvt11_days),
+        zmdetpc_variant: s(&input.section, "zmdetpc_variant").unwrap_or(d.zmdetpc_variant),
+    };
+    Ok(ResolvedRma {
+        cfg: base.cfg,
+        sel,
+        reports_dir: base.reports_dir,
+    })
+}
+
+/// Resolve `rma` from the CLI overrides and `config.toml` (section `[abc.rma]`).
+pub fn resolve_rma_from_environment() -> Result<ResolvedRma> {
+    resolve_rma(&environment_input("rma"))
+}
+
+/// Printable summary lines of a finished `rma` run.
+pub fn rma_summary_lines(name: &str, s: &RmaSummary) -> Vec<String> {
+    let mut v = vec![
+        format!("{name} finished (date {})", s.export_date),
+        format!(
+            "  shipments {}, deliveries {} ({} not in zvt11), zmdetpc rows {} ({} deliveries without one)",
+            s.shipments, s.deliveries, s.without_date, s.zmdetpc_rows, s.without_zmdetpc
+        ),
+        format!(
+            "  rows: zvt11 {}, vl06o {}, vt11 {}, pivot {} (total {})",
+            s.zvt11_rows, s.vl06o_rows, s.vt11_rows, s.pivot_rows, s.total
+        ),
+    ];
+    if s.zvt11_empty {
+        v.push("  WARNING: ZVT11 returned no data (vl06o dates are 'x')".to_string());
+    }
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
 /// Resolve from the CLI overrides and `config.toml` (caller layer: this reads the config).
 pub fn resolve_from_environment() -> ResolvedMustgo {
     resolve_mustgo(&environment_input("mustgo"))
@@ -921,6 +1084,8 @@ pub fn runnable_reports() -> &'static [&'static str] {
         "inb_tsp",
         "add_del",
         "nc_masterpack",
+        "redtag",
+        "rma",
     ]
 }
 
@@ -1114,6 +1279,16 @@ pub fn run_report_on(
             run_nc_tsp(&mut steps, date, &resolved.sel, &out)
                 .map(|s| (nc_tsp_summary_lines(name, date, &s), s.outputs))
         }),
+        "redtag" => resolve_redtag_from_environment().and_then(|resolved| {
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_redtag(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (redtag_summary_lines(name, date, &s), s.outputs))
+        }),
         "nc_masterpack" => resolve_nc_masterpack_from_environment().and_then(|resolved| {
             let out = OutputSpec {
                 reports_dir: resolved.reports_dir.clone(),
@@ -1145,6 +1320,16 @@ pub fn run_report_on(
             run_add_del(&mut steps, date, &resolved.sel, &out)
                 .map(|s| (add_del_summary_lines(name, &s), s.outputs))
         }
+        "rma" => resolve_rma_from_environment().and_then(|resolved| {
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_rma(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (rma_summary_lines(name, &s), s.outputs))
+        }),
         other => Err(anyhow!("no runner for '{other}'")),
     };
     match result {
@@ -1404,6 +1589,130 @@ mod tests {
             .to_string();
         assert!(e.contains("nc_mp"), "{e}");
         let e = resolve_nc_tsp(&input, &nc_layouts("[\"Serial #\", \"\"]"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("blank column title"), "{e}");
+    }
+
+    #[test]
+    fn rma_defaults_precedence_and_summary() {
+        let d = RmaSelection::default();
+        let r = resolve_rma(&ResolveInput::default()).unwrap();
+        assert_eq!(r.sel, d);
+        assert_eq!(r.sel.date_field, Vt11DateField::ActualEnd);
+        assert_eq!(r.sel.zvt11_days, 100);
+        let r = resolve_rma(&ResolveInput {
+            section: section(
+                "date_field = \"created\"\nvt11_variant = \"A\"\nvl06o_variant = \"B\"\nvl06o_layout = \"C\"\nzvt11_variant = \"D\"\nzvt11_layout = \"E\"\nzvt11_days = 7\nzmdetpc_variant = \"F\"\n",
+            ),
+            ..ResolveInput::default()
+        })
+        .unwrap();
+        assert_eq!(
+            r.sel,
+            RmaSelection {
+                date_field: Vt11DateField::Created,
+                vt11_variant: "A".into(),
+                vl06o_variant: "B".into(),
+                vl06o_layout: "C".into(),
+                zvt11_variant: "D".into(),
+                zvt11_layout: "E".into(),
+                zvt11_days: 7,
+                zmdetpc_variant: "F".into(),
+            }
+        );
+        for bad in ["\"Created\"", "\"end\"", "\"\"", "1", "true"] {
+            let e = resolve_rma(&ResolveInput {
+                section: section(&format!("date_field = {bad}\n")),
+                ..ResolveInput::default()
+            })
+            .unwrap_err()
+            .to_string();
+            assert!(e.contains("date_field"), "{bad}: {e}");
+        }
+        assert_eq!(check_report("RMA").unwrap(), "rma");
+
+        let sum = RmaSummary {
+            export_date: "WK_49".into(),
+            zvt11_empty: true,
+            outputs: vec![PathBuf::from("r.tsv")],
+            ..RmaSummary::default()
+        };
+        let lines = rma_summary_lines("rma", &sum);
+        assert!(lines[0].contains("WK_49"));
+        assert!(lines.iter().any(|l| l.contains("WARNING: ZVT11")));
+        assert!(lines.last().unwrap().contains("r.tsv"));
+    }
+
+    fn rtg_layouts(columns: &str) -> crate::utils::layout_store::LayoutStore {
+        crate::utils::layout_store::LayoutStore::from_toml_str(&format!(
+            "[layouts.ZMDESNR.rtg]\ncolumns = {columns}\n"
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn redtag_defaults_precedence_and_summary() {
+        let l = rtg_layouts("[\"Serial #\", \"Pallet\"]");
+        let input = |text: &str| ResolveInput {
+            section: section(text),
+            ..ResolveInput::default()
+        };
+        let r = resolve_redtag(&input("created_by = [\"USER01\", \" USER02 \"]\n"), &l).unwrap();
+        assert_eq!(r.sel.variant, "ZMDESNR_REDTAG_VARIANT");
+        assert_eq!(r.sel.layout_columns, ["Serial #", "Pallet"]);
+        assert_eq!(r.sel.rules.status, "ASH");
+        assert_eq!(r.sel.rules.created_by, ["USER01", "USER02"]);
+        let r = resolve_redtag(
+            &input("variant = \"V9\"\nstatus = \"ABC\"\ncreated_by = [\"U\"]\n"),
+            &l,
+        )
+        .unwrap();
+        assert_eq!(
+            (r.sel.variant.as_str(), r.sel.rules.status.as_str()),
+            ("V9", "ABC")
+        );
+        assert_eq!(check_report("REDTAG").unwrap(), "redtag");
+
+        let sum = RedtagSummary {
+            outputs: vec![PathBuf::from("r.tsv")],
+            raw_rows: 10,
+            zmdesnr_rows: 3,
+            pivot_rows: 2,
+            plants: 2,
+        };
+        let day = chrono::NaiveDate::from_ymd_opt(2026, 11, 30).unwrap();
+        let lines = redtag_summary_lines("redtag", &RunDate::single(day), &sum);
+        assert!(lines[0].contains("2026-11-30") && !lines[0].contains(".."));
+        assert!(lines[1].contains("export 10") && lines[1].contains("zmdesnr 3"));
+        assert!(lines.last().unwrap().contains("r.tsv"));
+    }
+
+    #[test]
+    fn redtag_config_problems_are_clear_errors() {
+        let l = rtg_layouts("[\"Serial #\"]");
+        for text in [
+            "",
+            "created_by = []\n",
+            "created_by = [\" \"]\n",
+            "created_by = \"U\"\n",
+        ] {
+            let input = ResolveInput {
+                section: section(text),
+                ..ResolveInput::default()
+            };
+            let e = resolve_redtag(&input, &l).unwrap_err().to_string();
+            assert!(e.contains("created_by"), "{text:?}: {e}");
+        }
+        let input = ResolveInput {
+            section: section("created_by = [\"U\"]\n"),
+            ..ResolveInput::default()
+        };
+        let none = crate::utils::layout_store::LayoutStore::default();
+        let e = resolve_redtag(&input, &none).unwrap_err().to_string();
+        assert!(e.contains("[layouts.ZMDESNR.rtg]"), "{e}");
+        assert!(resolve_redtag(&input, &rtg_layouts("[]")).is_err());
+        let e = resolve_redtag(&input, &rtg_layouts("[\"Serial #\", \"\"]"))
             .unwrap_err()
             .to_string();
         assert!(e.contains("blank column title"), "{e}");

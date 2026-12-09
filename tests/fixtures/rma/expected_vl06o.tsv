@@ -1,0 +1,4 @@
+date	delivery	shipto_party	name_of_the_shipto_party	soldto_party	total_gds_mvt_stat	plant	number_of_packages	delivery_	pallet	child	total
+2026-12-04	85000001	700001	CUSTOMER 002 (PL01)	700001			1				
+2026-12-04	8000000011	700001	CUSTOMER 002 (PL01)	700001	C	PL01	10	8000000011	10	0	10
+2026-12-04	8000000012	700002	CUSTOMER 001 (PL02)	700002	C	PL02	9	8000000012	9	0	9

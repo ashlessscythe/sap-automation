@@ -1,7 +1,7 @@
 //! "ABC Headless" submenu: entry point for the reports used by the headless ABC runner
 //! (see `docs/private/abc_headless_plan.md`). Entries for steps without a standalone run (ZMDETPC,
 //! LT23) are shown but only print a notice. The report entries (`mustgo`, `xdock`, `toyota`,
-//! `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del`, `nc_masterpack`) run the whole headless report after asking for the run date.
+//! `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del`, `nc_masterpack`, `redtag`, `rma`) run the whole headless report after asking for the run date.
 //! `relabel` reads the k2xx output of the same run, so run `k2xx` for that date first; `repack`
 //! reads the k2xx and the relabel output of the same run.
 use sap_scripting::*;
@@ -29,6 +29,8 @@ pub enum AbcChoice {
     InbTsp,
     AddDel,
     NcMasterpack,
+    Redtag,
+    Rma,
     Vt11,
     Vl06o,
     Zmdesnr,
@@ -39,7 +41,7 @@ pub enum AbcChoice {
 }
 
 /// Menu entries in display order.
-pub const ABC_ENTRIES: [(AbcChoice, &str); 18] = [
+pub const ABC_ENTRIES: [(AbcChoice, &str); 20] = [
     (
         AbcChoice::Mustgo,
         "mustgo - Headless report (asks for the run date)",
@@ -83,6 +85,14 @@ pub const ABC_ENTRIES: [(AbcChoice, &str); 18] = [
     (
         AbcChoice::NcMasterpack,
         "nc_masterpack - Headless report (asks for the run date; three ZMDESNR exports, a range is one SAP run each; needs [layouts.ZMDESNR.nc_mp])",
+    ),
+    (
+        AbcChoice::Redtag,
+        "redtag - Headless report (asks for the run date, a range runs as one SAP run; needs [abc.redtag] and [layouts.ZMDESNR.rtg])",
+    ),
+    (
+        AbcChoice::Rma,
+        "rma - Headless report (asks for the run date, a range runs as one SAP run; VT11, VL06O, ZVT11, ZMDETPC)",
     ),
     (AbcChoice::Vt11, "VT11 - Auto Run (from config)"),
     (AbcChoice::Vl06o, "VL06O - Auto Run (from config)"),
@@ -222,6 +232,8 @@ pub fn run_abc_menu(session: Option<&GuiSession>) {
                 | AbcChoice::InbTsp
                 | AbcChoice::AddDel
                 | AbcChoice::NcMasterpack
+                | AbcChoice::Redtag
+                | AbcChoice::Rma
         ) {
             let name = match choice {
                 AbcChoice::Mustgo => "mustgo",
@@ -234,6 +246,8 @@ pub fn run_abc_menu(session: Option<&GuiSession>) {
                 AbcChoice::InbTsp => "inb_tsp",
                 AbcChoice::AddDel => "add_del",
                 AbcChoice::NcMasterpack => "nc_masterpack",
+                AbcChoice::Redtag => "redtag",
+                AbcChoice::Rma => "rma",
                 _ => "toyota",
             };
             run_report_interactive(session, name);
@@ -284,7 +298,9 @@ mod tests {
         assert_eq!(choice_from_index(8), Some(AbcChoice::InbTsp));
         assert_eq!(choice_from_index(9), Some(AbcChoice::AddDel));
         assert_eq!(choice_from_index(10), Some(AbcChoice::NcMasterpack));
-        assert_eq!(choice_from_index(11), Some(AbcChoice::Vt11));
+        assert_eq!(choice_from_index(11), Some(AbcChoice::Redtag));
+        assert_eq!(choice_from_index(12), Some(AbcChoice::Rma));
+        assert_eq!(choice_from_index(13), Some(AbcChoice::Vt11));
         assert_eq!(
             choice_from_index(ABC_ENTRIES.len() - 1),
             Some(AbcChoice::Back)

@@ -25,6 +25,7 @@ pub mod new_conn;
 pub mod new_conn_cfg;
 pub mod new_conn_win32;
 pub mod parallel_test;
+pub mod plan;
 pub mod shell;
 pub mod tui;
 pub mod utils;

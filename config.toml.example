@@ -305,3 +305,18 @@ connection_name = "01. XXX - ERP Example"   # REQUIRED: entry name in the SAP Lo
 # language = "EN"                           # optional, same
 # connect_timeout_secs = 60                 # wait for the new connection after Shift+Enter
 # login_timeout_secs = 30                   # wait for the logon / main screen
+
+# --run-plan weekly --run-date WK49: the meta run. Jobs run in parallel (one saved login each,
+# --new-conn=logon), the steps of a job one after another (each step = one child process).
+# Inherited options, closest wins: step > job > plan > --output-format of the --run-plan command.
+# [plan.weekly]
+# output_format = "xlsx"
+# jobs = [
+#   { user = "login_a*", steps = [
+#       { rname = "xdock,misc,toyota,repack", loop = true, merge = true },
+#   ] },
+#   { user = "login_b*", out_suffix = "cs", stop_on_error = false, steps = [
+#       { rname = "xdock,misc,toyota", loop = true, merge = true },   # one run per day
+#       { rname = "add_del" },                                       # the week as one SAP run
+#   ] },
+# ]

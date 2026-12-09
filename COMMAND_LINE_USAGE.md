@@ -830,3 +830,16 @@ fi
 - Validation runs **before** any SAP connection is attempted, so bad flag combos error out instantly.
 - Ctrl+C still interrupts execution at any time.
 - The "consumed" `_.csv` rename of VT11 ListCheck files only happens when the legacy merge is in use; passing `--delivery-file` skips that step.
+
+## Meta run: `--run-plan`
+
+`sap_automation --run-plan=<NAME> --run-date=<DATE|A..B|WKnn> [--plan-job=<login|N>[,..]] [--plan-dry-run] [--output-format=<tsv|xlsx>]`
+runs the `[plan.<NAME>]` section of config.toml (see `config.toml.example`). A plan is a list of **jobs**; a job is one saved
+`--new-conn=logon` login with an ordered list of **steps**; a step is `rname` (name, `"a,b"` or a list), `loop`, `merge` and optional
+`out_suffix`, `output_format`, `skip_existing`. Jobs run in parallel, the steps of one job one after another, and every step is a child
+process of this exe (`--rname ... --new-conn=logon --new-conn-user <login>`), so each step logs on, runs and closes its own SAP
+connection. The jobs may start together: logons take turns through a machine-wide lock. Options are inherited step > job > plan >
+`--output-format` on the `--run-plan` command. A step with `loop = true` needs a range or week; a step without it runs the range as one
+SAP run (week reports such as `add_del`, `nc_tsp`, `inb_tsp`). A failed step does not stop its job unless `stop_on_error = true`; the
+exit code is non-zero if any step failed. Child output is shown with a `[login step/steps]` prefix (children have no terminal, so the logins must
+be saved: `--new-conn=logon` alone saves one). `--plan-dry-run` prints every command and starts nothing; `--plan-job` runs only some jobs.

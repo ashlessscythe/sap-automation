@@ -8,6 +8,7 @@ use crate::utils::cli_overrides::{CliOverrides, OutputFormat};
 #[command(name = "sap_automation")]
 #[command(about = "SAP GUI Automation utilities")]
 #[command(version)]
+#[command(group(clap::ArgGroup::new("run_target").args(["rname", "run_plan"]).multiple(true)))]
 pub struct Cli {
     #[command(subcommand)]
     pub command: Option<Commands>,
@@ -135,8 +136,35 @@ pub struct Cli {
 
     /// Run date of --rname: `YYYY-MM-DD`, `YYYY-MM-DD..YYYY-MM-DD`, or a week `WK45` /
     /// `WK45/2026` (Sunday..Saturday, Excel WEEKNUM). A range or week is one run.
-    #[arg(long, value_name = "DATE|A..B|WKnn", requires = "rname")]
+    #[arg(long, value_name = "DATE|A..B|WKnn", requires = "run_target")]
     pub run_date: Option<String>,
+
+    /// META RUN: run the plan `[plan.<NAME>]` of config.toml for `--run-date`. Its jobs (one saved
+    /// SAP login each, `--new-conn=logon`) run in parallel, the steps of a job one after another;
+    /// every step is a child process of this exe running `--rname ...` for that login, with
+    /// `loop` / `merge` / `out_suffix` / `output_format` from the plan. Child output comes back
+    /// prefixed `[login step]`; the logins must be saved (no prompts). See COMMAND_LINE_USAGE.md.
+    #[arg(
+        long = "run-plan",
+        value_name = "NAME",
+        conflicts_with_all = ["rname", "tcode", "new_conn", "iterate_loop", "merge", "no_sap",
+            "skip_existing", "with_prereqs", "multi_conn", "conn_count", "out_suffix"]
+    )]
+    pub run_plan: Option<String>,
+
+    /// With `--run-plan`: run only the jobs whose login matches (wildcards, case-insensitive) or
+    /// whose 1-based number is given; repeat or comma-separate.
+    #[arg(
+        long = "plan-job",
+        value_name = "LOGIN|N",
+        requires = "run_plan",
+        value_delimiter = ','
+    )]
+    pub plan_job: Vec<String>,
+
+    /// With `--run-plan`: print the command of every step and start nothing.
+    #[arg(long = "plan-dry-run", requires = "run_plan")]
+    pub plan_dry_run: bool,
 
     /// Per-day runs of a `--rname` report: every day of the `--run-date` range or week runs as
     /// its own single-day run (prerequisite reports first, e.g. repack: k2xx, relabel, repack).
@@ -976,6 +1004,23 @@ mod rname_tests {
         // a bad name anywhere in the list stops before anything runs
         assert!(ov(&["--rname=xdock,nope", "--run-date=WK49"]).is_err());
         assert!(ov(&["--rname=,", "--run-date=WK49"]).is_err());
+    }
+
+    #[test]
+    fn run_plan_flags() {
+        let cli = parse(&["--run-plan=weekly", "--run-date=WK49", "--plan-dry-run"]).unwrap();
+        assert_eq!(cli.run_plan.as_deref(), Some("weekly"));
+        assert!(cli.plan_dry_run && cli.rname.is_empty());
+        let cli = parse(&["--run-plan=weekly", "--run-date=WK49", "--plan-job=a*,2"]).unwrap();
+        assert_eq!(cli.plan_job, ["a*", "2"]);
+        // plan-only flags need --run-plan; --run-plan excludes report flags
+        assert!(parse(&["--plan-dry-run"]).is_err());
+        assert!(parse(&["--plan-job=a"]).is_err());
+        assert!(parse(&["--run-plan=w", "--rname=xdock"]).is_err());
+        assert!(parse(&["--run-plan=w", "--loop"]).is_err());
+        assert!(parse(&["--run-plan=w", "--new-conn=logon"]).is_err());
+        // --run-date alone is still refused
+        assert!(parse(&["--run-date=WK49"]).is_err());
     }
 
     #[test]

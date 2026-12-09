@@ -109,6 +109,26 @@ fn real_main() -> anyhow::Result<()> {
         return sap_automation::parallel_test::run(cli.tcodes.as_deref().unwrap_or_default());
     }
 
+    // Meta run: starts child processes, touches no SAP itself
+    if let Some(name) = &cli.run_plan {
+        if cli.command.is_some() {
+            return Err(anyhow::anyhow!(
+                "--run-plan can't be combined with the run-loop / run-sequence subcommands"
+            ));
+        }
+        let fmt = cli.output_format.map(|f| match f {
+            sap_automation::utils::cli_overrides::OutputFormat::Xlsx => "xlsx",
+            _ => "tsv",
+        });
+        return sap_automation::plan::run_cli(
+            name,
+            cli.run_date.as_deref(),
+            &cli.plan_job,
+            cli.plan_dry_run,
+            fmt,
+        );
+    }
+
     // Project the CLI surface into the override struct (this also validates ISO
     // dates and other parseable fields up-front).
     let overrides = cli.to_overrides()?;

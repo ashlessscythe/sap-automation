@@ -5,8 +5,12 @@ use anyhow::{anyhow, bail, Result};
 use std::thread;
 use std::time::Duration;
 use windows::core::ComInterface;
-use windows::Win32::Foundation::{BOOL, HWND, LPARAM, TRUE};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{
+    CloseHandle, BOOL, HANDLE, HWND, LPARAM, TRUE, WAIT_ABANDONED, WAIT_OBJECT_0,
+};
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex, WaitForSingleObject};
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationSelectionItemPattern, TreeScope_Descendants,
     UIA_SelectionItemPatternId,
@@ -18,6 +22,52 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GetWindowTextW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
     SW_RESTORE, SW_SHOW,
 };
+
+/// Name of the cross-process logon lock (one per Windows session).
+const LOGON_LOCK_NAME: &str = "Local\\sap_automation_new_conn_logon";
+
+/// Holds the machine-wide logon lock while alive. Two `sap_automation` processes starting
+/// `--new-conn=logon` at the same time take turns: the new SAP connection is detected by
+/// diffing the engine's connections, which only works while nobody else is logging on.
+pub struct LogonLock(HANDLE);
+
+impl LogonLock {
+    /// Wait up to `wait` for the lock. `Err` on timeout. An owner that died without releasing
+    /// (abandoned mutex) counts as released.
+    pub fn acquire(wait: Duration) -> Result<LogonLock> {
+        let name: Vec<u16> = LOGON_LOCK_NAME.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: `name` is NUL-terminated and outlives the call.
+        let handle = unsafe { CreateMutexW(None, false, PCWSTR(name.as_ptr())) }
+            .map_err(|e| anyhow!("create the logon lock: {e}"))?;
+        let ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX - 1);
+        // SAFETY: `handle` is a valid mutex handle owned by this function.
+        let r = unsafe { WaitForSingleObject(handle, ms) };
+        if r == WAIT_OBJECT_0 || r == WAIT_ABANDONED {
+            Ok(LogonLock(handle))
+        } else {
+            // SAFETY: valid handle, not used again.
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+            bail!(
+                "another sap_automation logon did not finish within {} s (--new-conn=logon runs \
+                 one logon at a time per machine)",
+                wait.as_secs()
+            )
+        }
+    }
+}
+
+impl Drop for LogonLock {
+    fn drop(&mut self) {
+        // SAFETY: the handle is ours and is released on the thread that acquired it (the guard
+        // is not Send).
+        unsafe {
+            let _ = ReleaseMutex(self.0);
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
 
 struct Search {
     needle: String,
@@ -131,6 +181,17 @@ pub fn select_list_item(hwnd: HWND, name: &str) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logon_lock_serialises_and_releases() {
+        let first = LogonLock::acquire(Duration::from_millis(200)).unwrap();
+        // the same thread may re-enter a Windows mutex, so take it from another thread
+        let t = std::thread::spawn(|| LogonLock::acquire(Duration::from_millis(150)).is_err());
+        assert!(t.join().unwrap(), "second holder must time out");
+        drop(first);
+        let t = std::thread::spawn(|| LogonLock::acquire(Duration::from_millis(500)).is_ok());
+        assert!(t.join().unwrap(), "free after release");
+    }
 
     #[test]
     fn name_matching_prefers_exact() {

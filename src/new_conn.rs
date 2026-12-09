@@ -420,6 +420,13 @@ pub fn open_logon_connection(engine: &GuiApplication) -> Result<(GuiConnection, 
     let cfg = NewConnConfig::load()?;
     let creds = get_credentials(&cfg)?;
 
+    // One logon at a time per machine: held until this connection is logged in, so a second
+    // process cannot start its own logon (and be mistaken for ours) in the meantime.
+    println!("Waiting for the logon lock (other sap_automation logons run first)...");
+    let _logon_lock = crate::new_conn_win32::LogonLock::acquire(Duration::from_secs(
+        cfg.connect_timeout_secs + cfg.login_timeout_secs + 120,
+    ))?;
+
     let before = connection_ids(engine)?;
     open_via_logon_window(&cfg)?;
 

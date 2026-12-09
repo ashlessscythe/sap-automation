@@ -345,6 +345,8 @@ fn dir_name(def: &ReportDef) -> String {
 }
 
 /// Output file: `<reports_dir>\<folder>\<today yyyy-mm-dd>\<rName>\<DATE>_<NAME>_<table>.tsv`.
+/// With `--output-format=xlsx` the TSVs move into a `tsv` subfolder so the workbooks
+/// (`workbook_path`, `merged_path`) are the only files directly in the report folder.
 pub fn output_path(
     reports_dir: &Path,
     def: &ReportDef,
@@ -352,16 +354,21 @@ pub fn output_path(
     run_date: &RunDate,
     table: &str,
 ) -> PathBuf {
-    reports_dir
+    let mut dir = reports_dir
         .join(def.folder)
         .join(today.format("%Y-%m-%d").to_string())
-        .join(dir_name(def))
-        .join(format!(
-            "{}_{}_{}.tsv",
-            date_label(run_date),
-            def.name.to_ascii_uppercase(),
-            table.to_ascii_uppercase()
-        ))
+        .join(dir_name(def));
+    if crate::utils::cli_overrides::output_format()
+        == crate::utils::cli_overrides::OutputFormat::Xlsx
+    {
+        dir.push("tsv");
+    }
+    dir.join(format!(
+        "{}_{}_{}.tsv",
+        date_label(run_date),
+        def.name.to_ascii_uppercase(),
+        table.to_ascii_uppercase()
+    ))
 }
 
 /// How much of a report's per-run output exists on disk.

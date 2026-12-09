@@ -218,7 +218,7 @@ submenu asks for both (y/N).
 * **Pivot sheets** are wide cross-tabs whose plant columns depend on the day, so they are unioned across days (blank where a plant
   had no data); every other table must have identical headers on all days. If a merge fails the full summary is still printed,
   reports that merged keep their workbooks, and the process exits non-zero ("N merge(s) failed").
-* `--output-format=xlsx` (default `tsv`) on a single run also writes `<DATE>_<RNAME>.xlsx` with every output table as a sheet.
+* `--output-format=xlsx` (default `tsv`) on a single run also writes `<DATE>_<RNAME>.xlsx` with every output table as a sheet. With xlsx the workbooks stay in the report folder (`<rname>` or `<rname>_<suffix>`) and the TSV files go into its `tsv` subfolder; later runs (`--no-sap`, `--skip-existing`, merge, relabel/repack inputs) look there too, so use the same `--output-format` for a run and its follow-ups.
 * In every workbook, a cell that is a date (`yyyy-mm-dd` or `mm/dd/yyyy`, with or without a time) is a real Excel date shown as `yyyy-mm-dd`; the TSV files are unchanged.
 * **Not related** to `--run-loop`, `--run-sequence` or `--iterations`, which repeat the config-driven TCode loop/sequence; `--loop`
   and `--merge` only apply together with `--rname` and cannot be combined with those flags.

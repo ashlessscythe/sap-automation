@@ -190,7 +190,7 @@ The file extension drives the parser:
 | `--output-date=<YYYY-MM-DD>` | With `--rname`: the output date folder to read/write instead of today (runs, `--loop`, `--merge`, `--skip-existing`, `--no-sap`; relabel/repack read the k2xx/relabel TSVs of that folder). |
 | `--out-suffix=<text>` | With `--rname`: report folders are named `<rname>_<text>` (`--out-suffix cs` gives `xdock_cs`) for writing and reading; file names are unchanged. Letters, digits, `_`, `-`. Repeat it with `--skip-existing` / `--no-sap`. |
 | `--rname=<a>,<b>,...` | Several reports with the same flags, one after another on one SAP session (also `--rname a, b` or a repeated `--rname`). Works with `--loop`, `--merge`, `--skip-existing`, `--with-prereqs`. A failed report does not stop the next; the exit code is non-zero. |
-| `--output-format=<tsv\|xlsx>` | Output of a report run. `tsv` (default); `xlsx` additionally writes `<DATE>_<RNAME>.xlsx` (every output table a sheet) next to the TSV files. |
+| `--output-format=<tsv\|xlsx>` | Output of a report run. `tsv` (default); `xlsx` additionally writes `<DATE>_<RNAME>.xlsx` (every output table a sheet) in the report folder (honours `--out-suffix`) and moves the TSV files into its `tsv` subfolder; follow-up runs (`--no-sap`, `--skip-existing`, `--merge`, relabel/repack) must use the same format to find them. |
 
 **Parallel SAP sessions (opt-in).** Several windows of the same connection work at the same time. Nothing changes unless one of these flags is given.
 

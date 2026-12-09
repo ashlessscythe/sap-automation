@@ -90,6 +90,8 @@ use zmdesnr_module::{run_zmdesnr_auto, run_zmdesnr_module};
 use zvt11_module::{run_zvt11_auto, run_zvt11_module};
 
 fn main() -> anyhow::Result<()> {
+    // `--new-conn`: closes the window this process created on every way out (also on panic)
+    let _close_new_window = sap_automation::new_conn::CloseOnDrop;
     let r = real_main();
     // `--json` (LT03): an error that no result line covered still ends in one JSON line
     if let Err(e) = &r {
@@ -188,6 +190,11 @@ fn real_main() -> anyhow::Result<()> {
 
     // --rname (headless report) pairing/conflict rules that need the parsed overrides.
     cli.validate_rname(&overrides)?;
+
+    // `--new-conn=logon` with no run directive: only save a login (no SAP, no menu)
+    if cli.is_save_login_only() {
+        return sap_automation::new_conn::save_login_only(cli.new_conn_user.as_deref());
+    }
 
     // Install CLI overrides into the process-wide slot BEFORE any config load,
     // so every `*Config::load()` call site sees the merged view.

@@ -478,16 +478,31 @@ fn init_sap_connection_inner() -> Result<(
     let engine = wrapper.scripting_engine()?;
     println!("✓ Scripting engine obtained");
 
+    use crate::utils::cli_overrides::NewConnMode;
+    let mode = crate::utils::cli_overrides::new_conn_mode();
+    if mode == NewConnMode::Logon {
+        // a brand-new connection through SAP Logon; connection 0 (the macro's) is never touched
+        let (connection, session) = sap_automation::new_conn::open_logon_connection(&engine)?;
+        println!("✓ SAP session obtained");
+        println!("SAP connection initialized successfully.");
+        return Ok((com_instance, wrapper, engine, connection, session));
+    }
+
     // Get connection or create a new one
     let connection = get_or_create_connection(&engine)?;
     println!("✓ SAP connection established");
 
-    // Get the first session
-    let children = GuiConnectionExt::children(&connection)?;
-    let element = children.element_at(0)?;
-    let session = element
-        .downcast()
-        .ok_or_else(|| anyhow::anyhow!("Failed to get SAP session"))?;
+    // Get the first session, or (--new-conn) a NEW window that is closed again at the end of the
+    // process (`new_conn::CloseOnDrop` in main); never falls back to the existing session.
+    let session = if mode == NewConnMode::Window {
+        sap_automation::new_conn::open_new_session(&connection)?
+    } else {
+        let children = GuiConnectionExt::children(&connection)?;
+        let element = children.element_at(0)?;
+        element
+            .downcast()
+            .ok_or_else(|| anyhow::anyhow!("Failed to get SAP session"))?
+    };
     println!("✓ SAP session obtained");
 
     println!("SAP connection initialized successfully.");

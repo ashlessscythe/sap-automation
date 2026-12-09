@@ -1427,6 +1427,26 @@ customer = \"C*\"
     use super::*;
 
     #[test]
+    fn new_conn_section_survives_a_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let src = "[new_conn]\nconnection_name = \"01. XXX - ERP Example\"\nlogon_window = \"SAP Logon 800\"\n\n[global]\nreports_dir = \"r\"\n";
+        std::fs::write(&path, src).unwrap();
+        let cfg = SapConfig::load_from_path(path.to_str().unwrap()).unwrap();
+        let out = dir.path().join("saved.toml");
+        cfg.save_to_path(out.to_str().unwrap()).unwrap();
+        let back: toml::Value = toml::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        assert_eq!(
+            back["new_conn"]["connection_name"].as_str(),
+            Some("01. XXX - ERP Example")
+        );
+        assert_eq!(
+            back["new_conn"]["logon_window"].as_str(),
+            Some("SAP Logon 800")
+        );
+    }
+
+    #[test]
     fn test_is_date_format_error() {
         assert!(is_date_format_error("Enter date in the format __-__-__"));
         assert!(is_date_format_error("Date format error"));

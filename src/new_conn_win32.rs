@@ -1,0 +1,148 @@
+//! Win32 / UI Automation helpers of `--new-conn=logon`: find the SAP Logon window, bring it to
+//! the front, select a list entry by name and press Shift+Enter. UNVERIFIED live.
+
+use anyhow::{anyhow, bail, Result};
+use std::thread;
+use std::time::Duration;
+use windows::core::ComInterface;
+use windows::Win32::Foundation::{BOOL, HWND, LPARAM, TRUE};
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, IUIAutomationSelectionItemPattern, TreeScope_Descendants,
+    UIA_SelectionItemPatternId,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    keybd_event, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VK_MENU, VK_RETURN, VK_SHIFT,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowTextW, IsIconic, IsWindowVisible, SetForegroundWindow, ShowWindow,
+    SW_RESTORE, SW_SHOW,
+};
+
+struct Search {
+    needle: String,
+    found: Option<HWND>,
+}
+
+unsafe extern "system" fn enum_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let s = &mut *(lparam.0 as *mut Search);
+    if IsWindowVisible(hwnd).as_bool() {
+        let mut buf = [0u16; 256];
+        let n = GetWindowTextW(hwnd, &mut buf);
+        if n > 0 {
+            let title = String::from_utf16_lossy(&buf[..n as usize]);
+            if title.to_lowercase().contains(&s.needle) {
+                s.found = Some(hwnd);
+                return BOOL(0);
+            }
+        }
+    }
+    TRUE
+}
+
+/// The visible top-level window whose title contains `title` (case-insensitive).
+pub fn find_window(title: &str) -> Option<HWND> {
+    let mut s = Search {
+        needle: title.to_lowercase(),
+        found: None,
+    };
+    unsafe {
+        // returns Err when the callback stops the enumeration, which is the "found" case
+        let _ = EnumWindows(Some(enum_cb), LPARAM(&mut s as *mut Search as isize));
+    }
+    s.found
+}
+
+/// Restore (when minimised) and bring the window to the foreground.
+pub fn bring_to_front(hwnd: HWND) {
+    unsafe {
+        let cmd = if IsIconic(hwnd).as_bool() {
+            SW_RESTORE
+        } else {
+            SW_SHOW
+        };
+        let _ = ShowWindow(hwnd, cmd);
+        // a tap on Alt lets SetForegroundWindow through the foreground lock
+        keybd_event(VK_MENU.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+        keybd_event(VK_MENU.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+        let _ = SetForegroundWindow(hwnd);
+    }
+    thread::sleep(Duration::from_millis(500));
+}
+
+/// Shift+Enter (the owner's way to start the non-SSO logon of the selected entry).
+pub fn send_shift_enter() {
+    unsafe {
+        keybd_event(VK_SHIFT.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+        thread::sleep(Duration::from_millis(50));
+        keybd_event(VK_RETURN.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+        thread::sleep(Duration::from_millis(50));
+        keybd_event(VK_RETURN.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+        keybd_event(VK_SHIFT.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+    }
+}
+
+/// Pure: does the list item's name stand for `wanted`? Exact (case-insensitive) beats "contains".
+pub fn name_match_rank(item: &str, wanted: &str) -> Option<u8> {
+    let (i, w) = (item.trim().to_lowercase(), wanted.trim().to_lowercase());
+    if w.is_empty() {
+        None
+    } else if i == w {
+        Some(0)
+    } else if i.contains(&w) {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// Select the entry named `name` in the window with UI Automation. `Ok(false)` = not found.
+pub fn select_list_item(hwnd: HWND, name: &str) -> Result<bool> {
+    unsafe {
+        let uia: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)
+            .map_err(|e| anyhow!("UI Automation unavailable: {e}"))?;
+        let root = uia.ElementFromHandle(hwnd)?;
+        let all = root.FindAll(TreeScope_Descendants, &uia.CreateTrueCondition()?)?;
+        let mut best: Option<(u8, windows::Win32::UI::Accessibility::IUIAutomationElement)> = None;
+        for i in 0..all.Length()? {
+            let el = all.GetElement(i)?;
+            let Ok(n) = el.CurrentName() else { continue };
+            if let Some(rank) = name_match_rank(&n.to_string(), name) {
+                if best.as_ref().is_none_or(|(r, _)| rank < *r) {
+                    best = Some((rank, el));
+                }
+            }
+        }
+        let Some((_, el)) = best else {
+            return Ok(false);
+        };
+        match el.GetCurrentPattern(UIA_SelectionItemPatternId) {
+            Ok(p) => {
+                let sel: IUIAutomationSelectionItemPattern = p.cast()?;
+                sel.Select()?;
+            }
+            Err(_) => bail!("the list entry has no selection pattern"),
+        }
+        let _ = el.SetFocus();
+        Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn name_matching_prefers_exact() {
+        assert_eq!(
+            name_match_rank("01. XXX - ERP Example", "01. xxx - erp example"),
+            Some(0)
+        );
+        assert_eq!(
+            name_match_rank("01. XXX - ERP Example (SSO)", "01. XXX - ERP Example"),
+            Some(1)
+        );
+        assert_eq!(name_match_rank("02. Other", "01. XXX - ERP Example"), None);
+        assert_eq!(name_match_rank("anything", " "), None);
+    }
+}

@@ -390,6 +390,24 @@ drop_nonblank_parent = true
 columns = ["LM Serial Number", "Status", "Parent serial number", "Plant", "Warehouse Number", "Storage Location", "Delivery", "", "Created By", "Created On", "Time", "Storage Bin", "Storage Bin", "Time Stamp"]
 ```
 
+### New connection (`[new_conn]`)
+
+Used by `--new-conn=logon` only (a brand-new SAP connection opened through the SAP Logon window).
+
+```toml
+[new_conn]
+connection_name = "01. XXX - ERP Example"   # REQUIRED: entry name in the SAP Logon list (no default)
+logon_window = "SAP Logon 800"              # title (part) of the SAP Logon window
+credentials_dir = "%USERPROFILE%\\Documents\\SAP"   # folder of sap_newconn_<name>.txt / _key.bin; %VAR% expanded
+user = "example_login"                       # optional: saved login to use, a wildcard pattern (* ?) on name or SAP user id; --new-conn-user wins
+client = "100"                              # optional; when absent SAP's prefilled client stays
+language = "EN"                             # optional; same
+connect_timeout_secs = 60                   # wait for the new connection after Shift+Enter
+login_timeout_secs = 30                     # wait for the logon / main screen
+```
+
+A missing `connection_name` is an error before SAP is touched. The section is kept when the config is saved.
+
 ### Layouts Section (`[layouts.<TCODE>.<NAME>]`)
 
 Column lists of ALV layouts that the program can create and save in SAP (status: run live by the owner (2026-11-16) on VL06O (list-style editor, item view), ZVT11 and ZMDESNR (grid-style editor, including auto-create inside a `--rname` run); VT11, LT23, LX03/LX02, the 149 report and the VL06O header view have not been run live yet). One sub-table per tcode and layout name:

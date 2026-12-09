@@ -68,6 +68,38 @@ pub struct Cli {
     )]
     pub conn_count: Option<u8>,
 
+    /// Work in a NEW SAP window instead of the current session, so a macro or another process
+    /// using that session is not disturbed. Bare / `true` / `1` / `yes` / `window`: a new window
+    /// (session) on the existing connection; the existing session must be idle, otherwise the
+    /// run stops after 20 s with a "session is busy" error. `logon`: a brand-new CONNECTION
+    /// opened through the SAP Logon window (entry and credentials from `[new_conn]` and a
+    /// prompt / saved file, a different SAP user than the macro's), which works while the
+    /// other session is busy. What the run opened is closed again when it ends (success, error or
+    /// Ctrl-C), only that. Export file names get a session tag. Applies to unattended runs
+    /// (`--rname`, `--tcode`, `--run-loop`, `--run-sequence`), not to the interactive menu. Not
+    /// combinable with `--multi-conn`, `--conn-count`, `--use-clipboard` (one shared Windows
+    /// clipboard) or `--create-layout`; with `--no-sap` nothing is opened. `--new-conn=logon`
+    /// alone (no run directive) only saves a login: it lists the saved ones, asks for user and
+    /// password and a name (`--new-conn-user NAME` = the name), and never touches SAP.
+    #[arg(
+        long = "new-conn",
+        value_name = "MODE",
+        num_args = 0..=1,
+        default_missing_value = "window",
+        value_parser = crate::utils::cli_overrides::NewConnMode::parse,
+        conflicts_with_all = ["multi_conn", "conn_count"]
+    )]
+    pub new_conn: Option<crate::utils::cli_overrides::NewConnMode>,
+
+    /// Which saved login `--new-conn=logon` uses, unattended: a case-insensitive wildcard
+    /// pattern (`*`, `?`, e.g. `hj*`) matched against the identifier (the name it was saved
+    /// under) and the SAP user id stored in it; an exact identifier wins, several matches are an
+    /// error (a menu on a terminal). Without it: the only saved login, else a menu on a
+    /// terminal, else an error listing the saved logins. Also settable as `user` in
+    /// `[new_conn]`; the flag wins.
+    #[arg(long = "new-conn-user", value_name = "ID", requires = "new_conn", value_parser = parse_nonempty)]
+    pub new_conn_user: Option<String>,
+
     /// Skip SAP connection check (for testing)
     #[arg(long, default_value = "false")]
     pub skip_sap_check: bool,
@@ -680,6 +712,24 @@ impl Cli {
             ));
         }
 
+        if self.new_conn_user.is_some()
+            && self.new_conn.unwrap_or_default() != crate::utils::cli_overrides::NewConnMode::Logon
+        {
+            return Err(anyhow!("--new-conn-user needs --new-conn=logon"));
+        }
+        if self.new_conn.unwrap_or_default() != crate::utils::cli_overrides::NewConnMode::Off {
+            if self.use_clipboard == Some(true) {
+                return Err(anyhow!(
+                    "--new-conn can't be combined with --use-clipboard (one shared Windows clipboard)"
+                ));
+            }
+            if self.create_layout.is_some() {
+                return Err(anyhow!(
+                    "--new-conn can't be combined with --create-layout (it works on the current screen of an existing session)"
+                ));
+            }
+        }
+
         // --create-layout: the tcode must have a layout profile (clap enforces the pairing)
         if let Some(name) = &self.create_layout {
             if name.trim().is_empty() {
@@ -733,6 +783,8 @@ impl Cli {
             no_sap: self.no_sap,
             skip_existing: self.skip_existing,
             with_prereqs: self.with_prereqs,
+            new_conn: self.new_conn.unwrap_or_default(),
+            new_conn_user: self.new_conn_user.clone(),
             output_date,
             create_layout: self.create_layout.clone(),
             overwrite: self.overwrite,
@@ -742,6 +794,24 @@ impl Cli {
 }
 
 impl Cli {
+    /// `--new-conn=logon` with no run directive (no report, tcode, loop, sequence, test, layout
+    /// creation, run date or parallel flag, no subcommand): only save a login, nothing touches
+    /// SAP and the interactive menu is not started.
+    pub fn is_save_login_only(&self) -> bool {
+        self.new_conn == Some(crate::utils::cli_overrides::NewConnMode::Logon)
+            && self.command.is_none()
+            && !self.run_loop
+            && !self.run_sequence
+            && !self.test
+            && self.rname.is_empty()
+            && self.tcode.is_none()
+            && self.create_layout.is_none()
+            && self.run_date.is_none()
+            && !self.iterate_loop
+            && self.multi_conn.is_none()
+            && self.conn_count.is_none()
+    }
+
     /// The report names of `--rname`: trimmed, without the empty entries that `a, b` leaves
     /// behind and without repeats, in the order given.
     pub fn rnames(&self) -> Vec<String> {
@@ -792,6 +862,16 @@ impl Cli {
 }
 
 /// `--out-suffix` -> the text appended to the report folder name (`cs` -> `_cs`).
+/// clap value parser: a non-blank string, trimmed.
+fn parse_nonempty(s: &str) -> std::result::Result<String, String> {
+    let t = s.trim();
+    if t.is_empty() {
+        Err("the value must not be empty".to_string())
+    } else {
+        Ok(t.to_string())
+    }
+}
+
 fn parse_out_suffix(raw: Option<&str>) -> Result<Option<String>> {
     let Some(raw) = raw.map(str::trim) else {
         return Ok(None);
@@ -966,6 +1046,116 @@ mod rname_tests {
             "--multi-conn",
         ];
         assert!(ov(&two).is_err());
+    }
+
+    #[test]
+    fn new_conn_is_opt_in() {
+        use crate::utils::cli_overrides::NewConnMode as M;
+        let base = ["--rname=xdock", "--run-date=2026-11-05"];
+        assert_eq!(ov(&base).unwrap().new_conn, M::Off);
+        assert!(parse(&base).unwrap().new_conn.is_none());
+        let mode = |flag: &str| {
+            let mut a = base.to_vec();
+            a.push(flag);
+            ov(&a).map(|o| o.new_conn)
+        };
+        for f in [
+            "--new-conn",
+            "--new-conn=true",
+            "--new-conn=1",
+            "--new-conn=yes",
+            "--new-conn=window",
+        ] {
+            assert_eq!(mode(f).unwrap(), M::Window, "{f}");
+        }
+        assert_eq!(mode("--new-conn=logon").unwrap(), M::Logon);
+        for f in ["--new-conn=false", "--new-conn=0", "--new-conn=no"] {
+            assert_eq!(mode(f).unwrap(), M::Off, "{f}");
+        }
+        assert!(mode("--new-conn=bogus").is_err());
+        // no alias
+        assert!(mode("--new-session").is_err());
+        // conflicts, in both modes
+        for m in ["--new-conn", "--new-conn=logon"] {
+            for bad in ["--multi-conn", "--conn-count=2", "--use-clipboard"] {
+                let mut a = base.to_vec();
+                a.extend(["--loop", m, bad]);
+                assert!(ov(&a).is_err(), "{m} {bad}");
+            }
+        }
+        // --no-sap is allowed (flag unused), summary line shows it
+        let mut a = base.to_vec();
+        a.extend(["--new-conn=logon", "--no-sap"]);
+        let o = ov(&a).unwrap();
+        assert!(o.summary_line().unwrap().contains("--new-conn=logon"));
+        // works with the single-shot tcode
+        assert_eq!(
+            ov(&["--tcode=vt11", "--new-conn"]).unwrap().new_conn,
+            M::Window
+        );
+    }
+
+    #[test]
+    fn new_conn_user_needs_logon_mode() {
+        let base = ["--rname=xdock", "--run-date=2026-11-05"];
+        let with = |extra: &[&str]| {
+            let mut a = base.to_vec();
+            a.extend(extra);
+            ov(&a)
+        };
+        let o = with(&["--new-conn=logon", "--new-conn-user=Alice"]).unwrap();
+        assert_eq!(o.new_conn_user.as_deref(), Some("Alice"));
+        assert!(o.summary_line().unwrap().contains("--new-conn-user=Alice"));
+        // not without the flag, not in window mode, not empty
+        assert!(with(&["--new-conn-user=alice"]).is_err());
+        assert!(with(&["--new-conn", "--new-conn-user=alice"]).is_err());
+        assert!(with(&["--new-conn=false", "--new-conn-user=alice"]).is_err());
+        assert!(with(&["--new-conn=logon", "--new-conn-user="]).is_err());
+        assert!(with(&["--new-conn=logon", "--new-conn-user=  "]).is_err());
+        assert!(with(&["--new-conn=logon"]).unwrap().new_conn_user.is_none());
+    }
+
+    #[test]
+    fn save_login_only_decision() {
+        let only = |a: &[&str]| parse(a).unwrap().is_save_login_only();
+        assert!(only(&["--new-conn=logon"]));
+        assert!(only(&["--new-conn=logon", "--new-conn-user", "alice"]));
+        // window mode / off / no flag keep today's behaviour
+        assert!(!only(&["--new-conn"]));
+        assert!(!only(&["--new-conn=false"]));
+        assert!(!only(&[]));
+        // any run directive means a normal run
+        for extra in [
+            vec!["--rname=xdock", "--run-date=2026-11-05"],
+            vec!["--tcode=vt11"],
+            vec!["--run-loop"],
+            vec!["--run-sequence"],
+        ] {
+            let mut a = vec!["--new-conn=logon"];
+            a.extend(extra.iter());
+            assert!(!only(&a), "{extra:?}");
+        }
+    }
+
+    #[test]
+    fn help_text_documents_new_conn() {
+        use clap::CommandFactory;
+        let help = Cli::command().render_long_help().to_string();
+        let flat = help.split_whitespace().collect::<Vec<_>>().join(" ");
+        for phrase in [
+            "--new-conn",
+            "NEW SAP window",
+            "SAP Logon window",
+            "session is busy",
+            "closed again when it ends",
+            "`logon`",
+            "--new-conn-user",
+            "saved login",
+            "wildcard pattern",
+            "only saves a login",
+        ] {
+            assert!(flat.contains(phrase), "help lacks: {phrase}");
+        }
     }
 
     #[test]

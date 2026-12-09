@@ -40,6 +40,31 @@ pub fn can_prompt() -> bool {
     !is_unattended() && std::io::stdin().is_terminal() && std::io::stdout().is_terminal()
 }
 
+/// `--new-conn[=window|logon]`.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum NewConnMode {
+    #[default]
+    Off,
+    /// A new window (session) on the existing connection.
+    Window,
+    /// A new connection through the SAP Logon window, logged in with separate credentials.
+    Logon,
+}
+
+impl NewConnMode {
+    /// bare / true / 1 / yes / on / window = Window, logon = Logon, false / 0 / no / off = Off.
+    pub fn parse(s: &str) -> Result<Self, String> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "" | "true" | "1" | "yes" | "on" | "y" | "t" | "window" => Ok(Self::Window),
+            "logon" => Ok(Self::Logon),
+            "false" | "0" | "no" | "off" | "n" | "f" => Ok(Self::Off),
+            other => Err(format!(
+                "invalid value `{other}` for --new-conn (use window, logon, or true/false)"
+            )),
+        }
+    }
+}
+
 /// LT03 (`--tcode lt03`, the `manual_to` flow) flags. All opt-in; `None` / empty = config.
 #[derive(Debug, Default, Clone)]
 pub struct Lt03Cli {
@@ -301,6 +326,13 @@ pub struct CliOverrides {
     /// chain for that date. No extra effect with `--loop` (which includes it already).
     pub with_prereqs: bool,
 
+    /// `--new-conn[=window|logon]`: work in a NEW SAP window (new session on connection 0) or a
+    /// new connection opened through SAP Logon, closed again when the run ends.
+    pub new_conn: NewConnMode,
+
+    /// `--new-conn-user`: the saved login (identifier or SAP user id) of `--new-conn=logon`.
+    pub new_conn_user: Option<String>,
+
     /// `--out-suffix`, normalised (`_cs`): appended to the report output folder name.
     pub out_suffix: Option<String>,
 
@@ -542,6 +574,14 @@ impl CliOverrides {
         if self.with_prereqs {
             parts.push("--with-prereqs".to_string());
         }
+        match self.new_conn {
+            NewConnMode::Off => {}
+            NewConnMode::Window => parts.push("--new-conn".to_string()),
+            NewConnMode::Logon => parts.push("--new-conn=logon".to_string()),
+        }
+        if let Some(u) = &self.new_conn_user {
+            parts.push(format!("--new-conn-user={u}"));
+        }
         if let Some(d) = self.output_date {
             parts.push(format!("--output-date={}", d.format("%Y-%m-%d")));
         }
@@ -608,6 +648,21 @@ pub fn skip_existing() -> bool {
 /// Is `--with-prereqs` (single runs cover the prerequisite chain) active?
 pub fn with_prereqs() -> bool {
     cli_overrides().with_prereqs
+}
+
+/// Is `--new-conn` (either mode) active?
+pub fn new_conn() -> bool {
+    cli_overrides().new_conn != NewConnMode::Off
+}
+
+/// `--new-conn-user`, when given.
+pub fn new_conn_user() -> Option<String> {
+    cli_overrides().new_conn_user.clone()
+}
+
+/// The `--new-conn` mode of this run.
+pub fn new_conn_mode() -> NewConnMode {
+    cli_overrides().new_conn
 }
 
 /// `--output-date`, when given.

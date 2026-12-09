@@ -367,6 +367,7 @@ pub fn run_with_shell_opts<T: Send>(
                         // raw mode: Ctrl-C is a key, not a signal. Abort like before.
                         super::restore_terminal();
                         ::std::eprintln!("Aborted (Ctrl-C)");
+                        crate::new_conn::close_created();
                         std::process::exit(130);
                     }
                     dirty |= dispatch_event(&ev, &sh, &mut view);

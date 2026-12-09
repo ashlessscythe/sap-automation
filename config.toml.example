@@ -294,3 +294,14 @@ view = "item"                             # optional: "item" or "header"
 
 [layouts.ZMDESNR.ZMDESNR_EXAMPLE_LAYOUT]
 columns = ["Plant", "Material", "Serial Number"]
+
+# --new-conn=logon: a brand-new SAP connection through the SAP Logon window (placeholder values)
+[new_conn]
+connection_name = "01. XXX - ERP Example"   # REQUIRED: entry name in the SAP Logon list
+# logon_window = "SAP Logon 800"            # title of the SAP Logon window
+# credentials_dir = "%USERPROFILE%\\Documents\\SAP"   # where sap_newconn_<name>.txt / _key.bin are saved
+# user = "example_login"                   # optional: saved login to use (identifier or SAP user id); --new-conn-user wins
+# client = "100"                            # optional: only set when given (else SAP's prefilled value stays)
+# language = "EN"                           # optional, same
+# connect_timeout_secs = 60                 # wait for the new connection after Shift+Enter
+# login_timeout_secs = 30                   # wait for the logon / main screen

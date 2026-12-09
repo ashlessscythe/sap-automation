@@ -257,6 +257,25 @@ tables exist as files (header-only files count; a partial set is incomplete) - t
 
 Not verified on a live system yet (including the reuse flags); see `docs/private/abc_iteration_plan.md`.
 
+#### Own SAP window (`--new-conn`)
+
+Opt-in. `--new-conn` makes an unattended run (`--rname`, `--tcode`, `--run-loop`, `--run-sequence`) work in its own SAP window instead of the
+current session, so a macro or another process running in the existing session is left alone. What the run opened is closed again when it ends
+(success, error or Ctrl-C), and only that. Export files carry a session tag (`-s<N>`, or `-c<N>s<M>` for a new connection), so exports of both
+processes cannot collide. Not combinable with `--multi-conn`, `--conn-count`, `--use-clipboard` or `--create-layout`; with `--no-sap` nothing is
+opened. The interactive menu is not covered.
+
+* `--new-conn` (bare / `true` / `1` / `window`): a new window (session) on the existing connection. SAP only creates it while the existing session
+  is **idle**: when that session is busy running a transaction the run stops after 20 s with "session is busy; try --new-conn=logon".
+* `--new-conn=logon`: a brand-new CONNECTION opened through the SAP Logon window (entry from `[new_conn]` in `config.toml`, started with
+  Shift+Enter), logged in with a separate SAP user. It works while the other session is busy and never touches the first connection. Several
+  logins can be saved (encrypted, `sap_newconn_<connection>__<name>.txt` + key file in `credentials_dir`, never the macro's `sap_auto_*` files);
+  pick one unattended with `--new-conn-user <pattern>` (name or SAP user id, case-insensitive, `*` and `?` allowed, e.g. `hj*`; an exact name wins, several matches are an error) (or `user` in `[new_conn]`). Without it: the only saved login is used, several
+  give a menu on a terminal (an error listing them otherwise), none saved asks for user and password and offers to save them under a name
+  (default = the user id). `sap_automation.exe --new-conn=logon [--new-conn-user NAME]` with no run directive (no `--rname` / `--tcode` / ...) only SAVES a login: it lists the saved ones, asks for user, password and a name (`--new-conn-user NAME`, without wildcards, is the name), asks before overwriting, and never touches SAP. A wrong password is not retried; delete that login's two files to enter new ones.
+
+`sap_automation.exe --run-date wk49 --new-conn=logon --rname xdock`, or with a named saved login `sap_automation.exe --run-date wk49 --new-conn=logon --new-conn-user alice --rname xdock`. **Not run live yet** (window mode: idle case only). See `CONFIG.md` for `[new_conn]`.
+
 #### Parallel SAP sessions (`--multi-conn`, `--conn-count`)
 
 Opt-in; without these flags nothing changes. The tool opens extra windows (sessions) on the first SAP connection, runs work in them at the same

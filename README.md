@@ -274,7 +274,7 @@ opened. The interactive menu is not covered.
   give a menu on a terminal (an error listing them otherwise), none saved asks for user and password and offers to save them under a name
   (default = the user id). `sap_automation.exe --new-conn=logon [--new-conn-user NAME]` with no run directive (no `--rname` / `--tcode` / ...) only SAVES a login: it lists the saved ones, asks for user, password and a name (`--new-conn-user NAME`, without wildcards, is the name), asks before overwriting, and never touches SAP. A wrong password is not retried; delete that login's two files to enter new ones.
 
-`sap_automation.exe --run-date wk49 --new-conn=logon --rname xdock`, or with a named saved login `sap_automation.exe --run-date wk49 --new-conn=logon --new-conn-user alice --rname xdock`. **Not run live yet** (window mode: idle case only). See `CONFIG.md` for `[new_conn]`.
+`sap_automation.exe --run-date wk49 --new-conn=logon --rname xdock`, or with a named saved login `sap_automation.exe --run-date wk49 --new-conn=logon --new-conn-user alice --rname xdock`. Logon mode (saved logins, several users in parallel) and `--new-conn=sso` have been run live; window mode only while the existing session is idle. `--new-conn=sso` starts the entry with plain Enter and SAP logs in through SSO (no saved login). With nothing else to run, `--new-conn=sso` (or `--new-conn=logon --new-conn-user <saved>`) opens the connection, logs in, leaves it open and exits. Ctrl-C closes what the run opened. `--run-plan <NAME>` runs several logins' reports in parallel from a `[plan.<NAME>]` config section (see `COMMAND_LINE_USAGE.md`). See `CONFIG.md` for `[new_conn]`.
 
 #### Parallel SAP sessions (`--multi-conn`, `--conn-count`)
 

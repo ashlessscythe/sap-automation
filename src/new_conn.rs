@@ -342,6 +342,46 @@ pub fn save_login_only(name_flag: Option<&str>) -> Result<()> {
     }
 }
 
+/// Is there a saved login for `--new-conn-user <flag>` (exact identifier, or a wildcard / name
+/// matching an identifier or a stored SAP user id)? Decides between "log in and leave the
+/// window open" and "save a new login" for `--new-conn=logon` without a run directive.
+pub fn saved_login_exists(flag: &str) -> Result<bool> {
+    use crate::new_conn_cfg as c;
+    let cfg = NewConnConfig::load()?;
+    let w = flag.trim();
+    let ids = c::list_profiles(&cfg.credentials_dir, &cfg.connection_name);
+    Ok(ids.iter().any(|i| {
+        i.eq_ignore_ascii_case(w)
+            || crate::abc::ops::wildcard_match(w, i)
+            || c::load_profile(&cfg.credentials_dir, &cfg.connection_name, i)
+                .map(|(u, _)| crate::abc::ops::wildcard_match(w, &u))
+                .unwrap_or(false)
+    }))
+}
+
+/// Forget what this process created without closing it: the connection stays open for the
+/// user when the process ends.
+pub fn leave_open() {
+    if let Ok(mut g) = CREATED.lock() {
+        *g = None;
+    }
+}
+
+/// `--new-conn=sso`, or `--new-conn=logon --new-conn-user X` with a saved login, and nothing
+/// to run: open the connection, log in, leave it open and return.
+pub fn open_only(sso: bool) -> Result<()> {
+    let com = SAPComInstance::new()?;
+    let wrapper = com.sap_wrapper()?;
+    let engine = wrapper.scripting_engine()?;
+    let (connection, session) = open_logon_connection(&engine, sso)?;
+    let sid = GuiComponentExt::id(&session)?;
+    leave_open();
+    println!("SAP connection is open and logged in ({sid}); left open, nothing was run.");
+    drop(session);
+    drop(connection);
+    Ok(())
+}
+
 fn use_profile(cfg: &NewConnConfig, id: &str) -> Result<Creds> {
     use crate::new_conn_cfg as c;
     let (user, pass) = c::load_profile(&cfg.credentials_dir, &cfg.connection_name, id)?;
@@ -415,10 +455,18 @@ fn session_ids(connection: &GuiConnection) -> Result<Vec<String>> {
 }
 
 /// Logon mode: validate config and credentials (before SAP is touched), open a new connection
-/// through SAP Logon, log in and return it with its first session.
-pub fn open_logon_connection(engine: &GuiApplication) -> Result<(GuiConnection, GuiSession)> {
+/// through SAP Logon, log in and return it with its first session. `sso`: the entry is started
+/// with plain Enter and SAP logs in by itself (no credentials are read or typed).
+pub fn open_logon_connection(
+    engine: &GuiApplication,
+    sso: bool,
+) -> Result<(GuiConnection, GuiSession)> {
     let cfg = NewConnConfig::load()?;
-    let creds = get_credentials(&cfg)?;
+    let creds = if sso {
+        None
+    } else {
+        Some(get_credentials(&cfg)?)
+    };
 
     // One logon at a time per machine: held until this connection is logged in, so a second
     // process cannot start its own logon (and be mistaken for ours) in the meantime.
@@ -428,7 +476,7 @@ pub fn open_logon_connection(engine: &GuiApplication) -> Result<(GuiConnection, 
     ))?;
 
     let before = connection_ids(engine)?;
-    open_via_logon_window(&cfg)?;
+    open_via_logon_window(&cfg, sso)?;
 
     let deadline = Instant::now() + Duration::from_secs(cfg.connect_timeout_secs);
     let id = loop {
@@ -455,14 +503,20 @@ pub fn open_logon_connection(engine: &GuiApplication) -> Result<(GuiConnection, 
         .downcast()
         .ok_or_else(|| anyhow!("{id} is not a GuiConnection"))?;
     let session = wait_for_session(&connection, cfg.login_timeout_secs)?;
-    login_new_session(&session, &cfg, &creds)?;
+    match &creds {
+        Some(c) => login_new_session(&session, &cfg, c)?,
+        None => wait_for_sso_login(&session, &cfg)?,
+    }
     let sid = GuiComponentExt::id(&session)?;
     crate::utils::sap_export_utils::set_session_tag(&tag_for_id(&sid));
-    println!("Working in the new SAP connection {id}, session {sid} (--new-conn=logon)");
+    println!(
+        "Working in the new SAP connection {id}, session {sid} (--new-conn={})",
+        if sso { "sso" } else { "logon" }
+    );
     Ok((connection, session))
 }
 
-fn open_via_logon_window(cfg: &NewConnConfig) -> Result<()> {
+fn open_via_logon_window(cfg: &NewConnConfig, sso: bool) -> Result<()> {
     let hwnd = crate::new_conn_win32::find_window(&cfg.logon_window).ok_or_else(|| {
         anyhow!(
             "--new-conn=logon: the SAP Logon window '{}' was not found (open SAP Logon, or set \
@@ -483,7 +537,11 @@ fn open_via_logon_window(cfg: &NewConnConfig) -> Result<()> {
         ),
     }
     thread::sleep(Duration::from_millis(300));
-    crate::new_conn_win32::send_shift_enter();
+    if sso {
+        crate::new_conn_win32::send_enter();
+    } else {
+        crate::new_conn_win32::send_shift_enter();
+    }
     Ok(())
 }
 
@@ -615,6 +673,58 @@ fn login_new_session(session: &GuiSession, cfg: &NewConnConfig, creds: &Creds) -
         if Instant::now() > deadline + Duration::from_secs(cfg.login_timeout_secs) {
             bail!("--new-conn=logon: the logon did not finish in time");
         }
+    }
+}
+
+/// SSO: SAP logs the user in itself, so nothing is typed. Waits for a logged-in screen; the
+/// multiple-logon popup is answered, any other popup (e.g. a notice about earlier failed logon
+/// attempts) is logged and confirmed with Enter. A logon screen that stays means SSO did not
+/// work: an error, nothing is typed into it.
+fn wait_for_sso_login(session: &GuiSession, cfg: &NewConnConfig) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(cfg.login_timeout_secs);
+    let mut seen_popup = false;
+    loop {
+        if session.find_by_id("wnd[1]".to_string()).is_ok() {
+            handle_popup(session, &mut seen_popup)?;
+            // not the multiple-logon popup: a notice, confirm it
+            let multi = session
+                .find_by_id("wnd[1]/usr/radMULTI_LOGON_OPT2".to_string())
+                .is_ok();
+            if !multi {
+                if let Ok(w) = session.find_by_id("wnd[1]".to_string()) {
+                    if let Some(w) = w.downcast::<GuiModalWindow>() {
+                        println!("SSO logon: confirming a notice popup");
+                        let _ = w.send_v_key(0);
+                    }
+                }
+            }
+        } else if !logon_screen(session) {
+            let tcode = session
+                .info()
+                .and_then(|i| i.transaction())
+                .unwrap_or_default();
+            let has_command_field = session
+                .find_by_id("wnd[0]/tbar[0]/okcd".to_string())
+                .is_ok();
+            if has_command_field || (!tcode.is_empty() && !tcode.contains("S000")) {
+                println!("Logged in through SSO (transaction '{tcode}').");
+                return Ok(());
+            }
+        }
+        if Instant::now() > deadline {
+            if logon_screen(session) {
+                bail!(
+                    "--new-conn=sso: SAP still shows the logon screen after {} s, so SSO did not \
+                     log in (use --new-conn=logon with a saved login instead)",
+                    cfg.login_timeout_secs
+                );
+            }
+            bail!(
+                "--new-conn=sso: no logged-in screen within {} s",
+                cfg.login_timeout_secs
+            );
+        }
+        thread::sleep(Duration::from_millis(500));
     }
 }
 

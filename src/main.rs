@@ -212,7 +212,14 @@ fn real_main() -> anyhow::Result<()> {
     cli.validate_rname(&overrides)?;
 
     // `--new-conn=logon` with no run directive: only save a login (no SAP, no menu)
-    if cli.is_save_login_only() {
+    // `--new-conn=logon --new-conn-user X` with X saved: log in and leave the window open
+    // (handled after the overrides are installed); otherwise only save a login
+    let open_saved_login = cli.is_save_login_only()
+        && match cli.new_conn_user.as_deref() {
+            Some(u) => sap_automation::new_conn::saved_login_exists(u)?,
+            None => false,
+        };
+    if cli.is_save_login_only() && !open_saved_login {
         return sap_automation::new_conn::save_login_only(cli.new_conn_user.as_deref());
     }
 
@@ -221,6 +228,10 @@ fn real_main() -> anyhow::Result<()> {
     set_cli_overrides(overrides);
     if sap_automation::utils::cli_overrides::new_conn() {
         sap_automation::new_conn::install_ctrl_c_cleanup();
+    }
+    // nothing to run: just open the connection and leave it open
+    if open_saved_login || cli.is_open_only_sso() {
+        return sap_automation::new_conn::open_only(cli.is_open_only_sso());
     }
 
     // LT03: show the table of the last dry run again (no SAP, no shipments needed)

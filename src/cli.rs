@@ -75,7 +75,10 @@ pub struct Cli {
     /// run stops after 20 s with a "session is busy" error. `logon`: a brand-new CONNECTION
     /// opened through the SAP Logon window (entry and credentials from `[new_conn]` and a
     /// prompt / saved file, a different SAP user than the macro's), which works while the
-    /// other session is busy. What the run opened is closed again when it ends (success, error or
+    /// other session is busy. `sso`: the same new connection, but the SAP Logon entry is started
+    /// with plain Enter and SAP logs the Windows user in itself (no saved login, no
+    /// `--new-conn-user`; a notice popup about earlier failed logons is confirmed; a logon screen
+    /// that stays is an error). What the run opened is closed again when it ends (success, error or
     /// Ctrl-C), only that. Export file names get a session tag. Applies to unattended runs
     /// (`--rname`, `--tcode`, `--run-loop`, `--run-sequence`), not to the interactive menu. Not
     /// combinable with `--multi-conn`, `--conn-count`, `--use-clipboard` (one shared Windows
@@ -827,6 +830,21 @@ impl Cli {
     /// SAP and the interactive menu is not started.
     pub fn is_save_login_only(&self) -> bool {
         self.new_conn == Some(crate::utils::cli_overrides::NewConnMode::Logon)
+            && self.no_run_directive()
+    }
+
+    /// `--new-conn=sso` with no run directive: open the SSO connection, leave it open, exit.
+    /// (`--new-conn=logon --new-conn-user X` with a saved login X does the same; main decides
+    /// that, it needs the saved files.)
+    pub fn is_open_only_sso(&self) -> bool {
+        self.new_conn == Some(crate::utils::cli_overrides::NewConnMode::Sso)
+            && self.no_run_directive()
+    }
+
+    /// No report, tcode, loop, sequence, test, layout creation, run date, plan or parallel flag
+    /// and no subcommand.
+    pub fn no_run_directive(&self) -> bool {
+        self.run_plan.is_none()
             && self.command.is_none()
             && !self.run_loop
             && !self.run_sequence
@@ -1114,6 +1132,7 @@ mod rname_tests {
             assert_eq!(mode(f).unwrap(), M::Window, "{f}");
         }
         assert_eq!(mode("--new-conn=logon").unwrap(), M::Logon);
+        assert_eq!(mode("--new-conn=sso").unwrap(), M::Sso);
         for f in ["--new-conn=false", "--new-conn=0", "--new-conn=no"] {
             assert_eq!(mode(f).unwrap(), M::Off, "{f}");
         }
@@ -1121,7 +1140,7 @@ mod rname_tests {
         // no alias
         assert!(mode("--new-session").is_err());
         // conflicts, in both modes
-        for m in ["--new-conn", "--new-conn=logon"] {
+        for m in ["--new-conn", "--new-conn=logon", "--new-conn=sso"] {
             for bad in ["--multi-conn", "--conn-count=2", "--use-clipboard"] {
                 let mut a = base.to_vec();
                 a.extend(["--loop", m, bad]);
@@ -1167,6 +1186,15 @@ mod rname_tests {
         assert!(only(&["--new-conn=logon", "--new-conn-user", "alice"]));
         // window mode / off / no flag keep today's behaviour
         assert!(!only(&["--new-conn"]));
+        assert!(!only(&["--new-conn=sso"]));
+        let sso = |a: &[&str]| parse(a).unwrap().is_open_only_sso();
+        assert!(sso(&["--new-conn=sso"]));
+        assert!(!sso(&[
+            "--new-conn=sso",
+            "--rname=xdock",
+            "--run-date=2026-11-05"
+        ]));
+        assert!(!sso(&["--new-conn=logon"]));
         assert!(!only(&["--new-conn=false"]));
         assert!(!only(&[]));
         // any run directive means a normal run

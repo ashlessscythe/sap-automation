@@ -319,4 +319,5 @@ connection_name = "01. XXX - ERP Example"   # REQUIRED: entry name in the SAP Lo
 #       { rname = "xdock,misc,toyota", loop = true, merge = true },   # one run per day
 #       { rname = "add_del" },                                       # the week as one SAP run
 #   ] },
+#   # { sso = true, steps = [ { rname = "xdock" } ] },   # SSO logon: no saved login needed
 # ]

@@ -480,9 +480,10 @@ fn init_sap_connection_inner() -> Result<(
 
     use crate::utils::cli_overrides::NewConnMode;
     let mode = crate::utils::cli_overrides::new_conn_mode();
-    if mode == NewConnMode::Logon {
+    if matches!(mode, NewConnMode::Logon | NewConnMode::Sso) {
         // a brand-new connection through SAP Logon; connection 0 (the macro's) is never touched
-        let (connection, session) = sap_automation::new_conn::open_logon_connection(&engine)?;
+        let (connection, session) =
+            sap_automation::new_conn::open_logon_connection(&engine, mode == NewConnMode::Sso)?;
         println!("✓ SAP session obtained");
         println!("SAP connection initialized successfully.");
         return Ok((com_instance, wrapper, engine, connection, session));

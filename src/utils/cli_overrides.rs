@@ -49,6 +49,9 @@ pub enum NewConnMode {
     Window,
     /// A new connection through the SAP Logon window, logged in with separate credentials.
     Logon,
+    /// A new connection through the SAP Logon window, started with plain Enter (SSO: SAP logs
+    /// the Windows user in itself, no credentials).
+    Sso,
 }
 
 impl NewConnMode {
@@ -57,9 +60,10 @@ impl NewConnMode {
         match s.trim().to_ascii_lowercase().as_str() {
             "" | "true" | "1" | "yes" | "on" | "y" | "t" | "window" => Ok(Self::Window),
             "logon" => Ok(Self::Logon),
+            "sso" => Ok(Self::Sso),
             "false" | "0" | "no" | "off" | "n" | "f" => Ok(Self::Off),
             other => Err(format!(
-                "invalid value `{other}` for --new-conn (use window, logon, or true/false)"
+                "invalid value `{other}` for --new-conn (use window, logon, sso, or true/false)"
             )),
         }
     }
@@ -578,6 +582,7 @@ impl CliOverrides {
             NewConnMode::Off => {}
             NewConnMode::Window => parts.push("--new-conn".to_string()),
             NewConnMode::Logon => parts.push("--new-conn=logon".to_string()),
+            NewConnMode::Sso => parts.push("--new-conn=sso".to_string()),
         }
         if let Some(u) = &self.new_conn_user {
             parts.push(format!("--new-conn-user={u}"));

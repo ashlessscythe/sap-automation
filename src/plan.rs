@@ -74,6 +74,8 @@ pub struct Step {
 pub struct Job {
     /// Saved login: identifier, SAP user id or a wildcard pattern (`--new-conn-user`).
     pub user: String,
+    /// `--new-conn=sso` instead of a saved login (`user` is then the label `sso`).
+    pub sso: bool,
     pub stop_on_error: bool,
     pub opts: Inherit,
     pub steps: Vec<Step>,
@@ -89,6 +91,7 @@ pub struct Plan {
 const PLAN_KEYS: &[&str] = &["out_suffix", "output_format", "skip_existing", "jobs"];
 const JOB_KEYS: &[&str] = &[
     "user",
+    "sso",
     "stop_on_error",
     "out_suffix",
     "output_format",
@@ -221,7 +224,13 @@ fn parse_job(v: &toml::Value, what: &str) -> Result<Job> {
         .as_table()
         .ok_or_else(|| anyhow!("{what} must be an inline table {{ user = ..., steps = [...] }}"))?;
     check_keys(t, JOB_KEYS, what)?;
-    let user = get_str(t, "user", what)?.ok_or_else(|| anyhow!("{what}: `user` is required"))?;
+    let sso = get_bool(t, "sso", what)?.unwrap_or(false);
+    let user = match (get_str(t, "user", what)?, sso) {
+        (Some(_), true) => bail!("{what}: `sso = true` and `user` exclude each other"),
+        (Some(u), false) => u,
+        (None, true) => "sso".to_string(),
+        (None, false) => bail!("{what}: `user` (a saved login) or `sso = true` is required"),
+    };
     let steps_v = t
         .get("steps")
         .and_then(|s| s.as_array())
@@ -236,6 +245,7 @@ fn parse_job(v: &toml::Value, what: &str) -> Result<Job> {
         .collect::<Result<Vec<_>>>()?;
     Ok(Job {
         user,
+        sso,
         stop_on_error: get_bool(t, "stop_on_error", what)?.unwrap_or(false),
         opts: inherit_from(t, what)?,
         steps,
@@ -326,9 +336,13 @@ pub fn step_args(
     let mut a = vec![
         format!("--rname={}", step.rnames.join(",")),
         format!("--run-date={run_date}"),
-        "--new-conn=logon".to_string(),
-        format!("--new-conn-user={}", job.user),
     ];
+    if job.sso {
+        a.push("--new-conn=sso".to_string());
+    } else {
+        a.push("--new-conn=logon".to_string());
+        a.push(format!("--new-conn-user={}", job.user));
+    }
     if step.looped {
         a.push("--loop".into());
     }
@@ -760,6 +774,32 @@ jobs = [
             .unwrap_err()
             .to_string()
             .contains("known plans: weekly"));
+    }
+
+    #[test]
+    fn sso_jobs_use_new_conn_sso() {
+        let p = parse_plan(
+            Some(&plans(
+                "[plan.p]\njobs = [ { sso = true, steps = [ { rname = \"xdock\" } ] } ]",
+            )),
+            "p",
+        )
+        .unwrap();
+        assert!(p.jobs[0].sso && p.jobs[0].user == "sso");
+        let a = step_args(
+            "2026-12-01",
+            &Inherit::default(),
+            &p,
+            &p.jobs[0],
+            &p.jobs[0].steps[0],
+        );
+        assert!(a.contains(&"--new-conn=sso".to_string()));
+        assert!(!a
+            .iter()
+            .any(|x| x.contains("new-conn-user") || x == "--new-conn=logon"));
+        let both =
+            "[plan.p]\njobs = [ { sso = true, user = \"u\", steps = [ { rname = \"xdock\" } ] } ]";
+        assert!(parse_plan(Some(&plans(both)), "p").is_err());
     }
 
     #[test]

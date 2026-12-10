@@ -153,6 +153,15 @@ pub fn bring_to_front(hwnd: HWND) {
     thread::sleep(Duration::from_millis(500));
 }
 
+/// Plain Enter (starts the selected entry, which logs in through SSO).
+pub fn send_enter() {
+    unsafe {
+        keybd_event(VK_RETURN.0 as u8, 0, KEYBD_EVENT_FLAGS(0), 0);
+        thread::sleep(Duration::from_millis(50));
+        keybd_event(VK_RETURN.0 as u8, 0, KEYEVENTF_KEYUP, 0);
+    }
+}
+
 /// Shift+Enter (the owner's way to start the non-SSO logon of the selected entry).
 pub fn send_shift_enter() {
     unsafe {

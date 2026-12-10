@@ -211,27 +211,29 @@ fn real_main() -> anyhow::Result<()> {
     // --rname (headless report) pairing/conflict rules that need the parsed overrides.
     cli.validate_rname(&overrides)?;
 
-    // `--new-conn=logon` with no run directive: only save a login (no SAP, no menu)
-    // `--new-conn=logon --new-conn-user X` with X saved: log in and leave the window open
-    // (handled after the overrides are installed); otherwise only save a login
-    let open_saved_login = cli.is_save_login_only()
-        && match cli.new_conn_user.as_deref() {
-            Some(u) => sap_automation::new_conn::saved_login_exists(u)?,
-            None => false,
-        };
-    if cli.is_save_login_only() && !open_saved_login {
-        return sap_automation::new_conn::save_login_only(cli.new_conn_user.as_deref());
-    }
-
     // Install CLI overrides into the process-wide slot BEFORE any config load,
     // so every `*Config::load()` call site sees the merged view.
     set_cli_overrides(overrides);
     if sap_automation::utils::cli_overrides::new_conn() {
         sap_automation::new_conn::install_ctrl_c_cleanup();
     }
-    // nothing to run: just open the connection and leave it open
-    if open_saved_login || cli.is_open_only_sso() {
-        return sap_automation::new_conn::open_only(cli.is_open_only_sso());
+    // Nothing to run. These come AFTER the overrides are installed: loading the config reads
+    // them, and reading before `set_cli_overrides` would pin the defaults for good.
+    // `--new-conn=sso`, or `--new-conn=logon --new-conn-user X` with X saved: open the
+    // connection, log in and leave it open. Otherwise `--new-conn=logon` only saves a login.
+    if cli.is_open_only_sso() {
+        return sap_automation::new_conn::open_only(true);
+    }
+    if cli.is_save_login_only() {
+        let saved = match cli.new_conn_user.as_deref() {
+            Some(u) => sap_automation::new_conn::saved_login_exists(u)?,
+            None => false,
+        };
+        return if saved {
+            sap_automation::new_conn::open_only(false)
+        } else {
+            sap_automation::new_conn::save_login_only(cli.new_conn_user.as_deref())
+        };
     }
 
     // LT03: show the table of the last dry run again (no SAP, no shipments needed)

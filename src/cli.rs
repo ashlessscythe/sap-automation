@@ -1180,6 +1180,18 @@ mod rname_tests {
     }
 
     #[test]
+    fn new_conn_with_a_space_before_the_mode() {
+        let cli = parse(&["--new-conn", "logon", "--new-conn-user", "cs"]).unwrap();
+        assert_eq!(
+            cli.new_conn,
+            Some(crate::utils::cli_overrides::NewConnMode::Logon)
+        );
+        assert_eq!(cli.new_conn_user.as_deref(), Some("cs"));
+        let o = cli.to_overrides().unwrap();
+        assert_eq!(o.new_conn_user.as_deref(), Some("cs"));
+    }
+
+    #[test]
     fn save_login_only_decision() {
         let only = |a: &[&str]| parse(a).unwrap().is_save_login_only();
         assert!(only(&["--new-conn=logon"]));

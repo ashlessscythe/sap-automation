@@ -204,6 +204,16 @@ pub struct Cli {
     #[arg(long = "no-sap", requires = "rname", conflicts_with = "skip_existing")]
     pub no_sap: bool,
 
+    /// When the run ends, open every `.xlsx` workbook it wrote (single, merged or rebuilt offline)
+    /// with the default program, i.e. Excel. Needs `--output-format=xlsx`. With `--run-plan`
+    /// every step opens its own workbooks when it ends.
+    #[arg(long = "open-output")]
+    pub open_output: bool,
+
+    /// Open `config.toml` (working directory) in the default editor and exit. Nothing else runs.
+    #[arg(long = "open-config", conflicts_with_all = ["rname", "tcode", "run_plan", "run_loop", "run_sequence"])]
+    pub open_config: bool,
+
     /// RESUME for `--rname`: a day+report whose output tables are ALL present is not run again
     /// ("exists, skipped"); SAP only runs for what is missing or incomplete (e.g. after a hard
     /// error stop). Skipped days still count for the summary and `--merge`. Works with `--loop`

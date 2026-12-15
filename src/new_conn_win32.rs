@@ -153,6 +153,28 @@ pub fn bring_to_front(hwnd: HWND) {
     thread::sleep(Duration::from_millis(500));
 }
 
+/// Minimise the window whose title contains `title` WITHOUT activating it (nothing loses the
+/// focus). Waits up to `wait` for the window to show up: a program started a moment ago (Excel)
+/// has none yet. `true` when it was found and minimised.
+pub fn minimize_when_shown(title: &str, wait: Duration) -> bool {
+    let end = std::time::Instant::now() + wait;
+    loop {
+        if let Some(hwnd) = find_window(title) {
+            unsafe {
+                let _ = ShowWindow(
+                    hwnd,
+                    windows::Win32::UI::WindowsAndMessaging::SW_SHOWMINNOACTIVE,
+                );
+            }
+            return true;
+        }
+        if std::time::Instant::now() >= end {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+}
+
 /// Plain Enter (starts the selected entry, which logs in through SSO).
 pub fn send_enter() {
     unsafe {

@@ -94,6 +94,8 @@ fn main() -> anyhow::Result<()> {
     // `--new-conn`: closes the window this process created on every way out (also on panic)
     let _close_new_window = sap_automation::new_conn::CloseOnDrop;
     let r = real_main();
+    // `--open-output`: open the workbooks that were written, also after a failed run (good ones stay)
+    sap_automation::open_files::finish();
     // `--json` (LT03): an error that no result line covered still ends in one JSON line
     if let Err(e) = &r {
         sap_automation::lt03_module::print_json_error(e);
@@ -104,6 +106,14 @@ fn main() -> anyhow::Result<()> {
 fn real_main() -> anyhow::Result<()> {
     // Parse command line arguments
     let cli = Cli::parse();
+
+    // `--open-config`: open config.toml in the default editor, nothing else
+    if cli.open_config {
+        return sap_automation::open_files::open_config();
+    }
+    if cli.open_output && cli.run_plan.is_none() {
+        sap_automation::open_files::enable_output();
+    }
 
     // Parallel-session feasibility spike (hidden): `--test --tcodes=zvt11,vt11`
     if cli.test {
@@ -127,6 +137,7 @@ fn real_main() -> anyhow::Result<()> {
             &cli.plan_job,
             cli.plan_dry_run,
             fmt,
+            cli.open_output,
         );
     }
 
@@ -376,7 +387,12 @@ fn shell_run<T: Send>(
         title,
         sap_automation::shell::Mode::Unattended,
         tcode,
-        |_| work(),
+        |_| {
+            let r = work();
+            // `--open-output`: all workbooks at once now, not after the `q` that closes the shell
+            sap_automation::open_files::open_recorded();
+            r
+        },
     )
 }
 

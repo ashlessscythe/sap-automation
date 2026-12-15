@@ -25,6 +25,7 @@ pub mod mm60_module;
 pub mod new_conn;
 pub mod new_conn_cfg;
 pub mod new_conn_win32;
+pub mod open_files;
 pub mod parallel_test;
 pub mod plan;
 pub mod shell;

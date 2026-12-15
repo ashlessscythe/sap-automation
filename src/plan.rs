@@ -48,6 +48,8 @@ pub struct Inherit {
     pub out_folder: Option<String>,
     pub output_format: Option<String>,
     pub skip_existing: Option<bool>,
+    /// `--open-output`: only from the command line (never a config key), passed to every step.
+    pub open_output: Option<bool>,
 }
 
 impl Inherit {
@@ -61,6 +63,7 @@ impl Inherit {
                 .clone()
                 .or_else(|| base.output_format.clone()),
             skip_existing: self.skip_existing.or(base.skip_existing),
+            open_output: self.open_output.or(base.open_output),
         }
     }
 }
@@ -164,6 +167,7 @@ fn inherit_from(t: &toml::value::Table, what: &str) -> Result<Inherit> {
         out_folder,
         output_format: output_format.map(|f| f.to_ascii_lowercase()),
         skip_existing: get_bool(t, "skip_existing", what)?,
+        open_output: None,
     })
 }
 
@@ -376,6 +380,9 @@ pub fn step_args(
     }
     if eff.skip_existing == Some(true) {
         a.push("--skip-existing".into());
+    }
+    if eff.open_output == Some(true) {
+        a.push("--open-output".into());
     }
     a
 }
@@ -642,6 +649,7 @@ pub fn run_cli(
     job_patterns: &[String],
     dry_run: bool,
     output_format: Option<&str>,
+    open_output: bool,
 ) -> Result<()> {
     let run_date = run_date.ok_or_else(|| anyhow!("--run-plan needs --run-date"))?;
     let cfg = crate::utils::config_types::SapConfig::load()?;
@@ -650,6 +658,7 @@ pub fn run_cli(
     let selected = select_jobs(&plan, job_patterns)?;
     let defaults = Inherit {
         output_format: output_format.map(str::to_string),
+        open_output: open_output.then_some(true),
         ..Inherit::default()
     };
     if dry_run {

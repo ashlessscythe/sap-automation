@@ -222,6 +222,7 @@ pub fn write_workbook(path: &Path, sheets: &[(&str, &Table)]) -> Result<()> {
         let _ = std::fs::remove_file(&tmp);
         return Err(anyhow!("write {}: {e}", path.display()));
     }
+    sap_automation::open_files::record(path);
     Ok(())
 }
 

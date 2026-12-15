@@ -19,6 +19,7 @@ pub mod lt03_summary;
 pub mod lt23;
 pub mod lx03;
 pub mod lx03_module;
+pub mod lx04;
 pub mod mm60;
 pub mod mm60_module;
 pub mod new_conn;

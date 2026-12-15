@@ -177,7 +177,7 @@ The file extension drives the parser:
 
 | Flag | Meaning |
 | --- | --- |
-| `--rname=<name>` | Report to run. `mustgo`, `xdock`, `toyota`, `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del`, `nc_masterpack`, `redtag` and `rma` have a runner today (case-insensitive). Several names: see `--rname=<a>,<b>,...` below. Unknown names fail with the list of known reports. |
+| `--rname=<name>` | Report to run. `mustgo`, `xdock`, `toyota`, `misc`, `k2xx`, `relabel`, `repack`, `nc_tsp`, `inb_tsp`, `add_del`, `nc_masterpack`, `redtag`, `rma` and the scorecard reports `pallets`, `dispatches`, `n999`, `util` have a runner today (case-insensitive). Several names: see `--rname=<a>,<b>,...` below. Unknown names fail with the list of known reports. |
 | `--run-date=<DATE\|A..B\|WKnn>` | `YYYY-MM-DD`, `YYYY-MM-DD..YYYY-MM-DD`, or a week `WK45` / `WK45/2026` (Sunday..Saturday, Excel WEEKNUM; the year defaults to the current year). A range or week is **one run**: VT11 gets the whole range and `export_date` becomes `WK_<n>` (a single date gives `yyyy-mm-dd`). |
 
 | `--date-range-buffer=<DAYS>` | Days added before the start and after the end of the run date range of every tcode that sets one (VT11, ZMDETPC). **Omitted**: ZMDETPC gets **3** days each side when the run is a week (`WKnn`, or the exact Sunday..Saturday range), everything else gets **0**, so a single date or other range is not widened. An explicit value (also `0`) applies to every such tcode and to single dates too. Overrides `[abc.<report>] date_range_buffer`. |
@@ -190,6 +190,7 @@ The file extension drives the parser:
 | `--output-date=<YYYY-MM-DD>` | With `--rname`: the output date folder to read/write instead of today (runs, `--loop`, `--merge`, `--skip-existing`, `--no-sap`; relabel/repack read the k2xx/relabel TSVs of that folder). |
 | `--out-suffix=<text>` | With `--rname`: report folders are named `<rname>_<text>` (`--out-suffix cs` gives `xdock_cs`) for writing and reading; file names are unchanged. Letters, digits, `_`, `-`. Repeat it with `--skip-existing` / `--no-sap`. |
 | `--rname=<a>,<b>,...` | Several reports with the same flags, one after another on one SAP session (also `--rname a, b` or a repeated `--rname`). Works with `--loop`, `--merge`, `--skip-existing`, `--with-prereqs`. A failed report does not stop the next; the exit code is non-zero. |
+| `--out-folder=<name>` | With `--rname`: the top-level output folder instead of the report's own (`ABC`, `INV`, `scorecard`, ...): `<reports_dir>\<name>\<date>\<rname>\`, for writing and reading. Letters, digits, `_`, `-`. Repeat it with `--skip-existing` / `--no-sap`. The scorecard reports already default to `scorecard`; use it to put `inb_tsp` there too (the `scorecard` plan does). |
 | `--output-format=<tsv\|xlsx>` | Output of a report run. `tsv` (default); `xlsx` additionally writes `<DATE>_<RNAME>.xlsx` (every output table a sheet) in the report folder (honours `--out-suffix`) and moves the TSV files into its `tsv` subfolder; follow-up runs (`--no-sap`, `--skip-existing`, `--merge`, relabel/repack) must use the same format to find them. |
 
 **Parallel SAP sessions (opt-in).** Several windows of the same connection work at the same time. Nothing changes unless one of these flags is given.
@@ -235,7 +236,7 @@ Combinations of `--with-prereqs` for a single run (`--rname=repack --run-date=<d
 | `--loop --with-prereqs` | same as `--loop` (the loop already runs the prerequisites) |
 
 `--rname` and `--run-date` require each other. Allowed with them: `--skip-sap-check`, `--keep-awake`, `--reports-dir`,
-`--date-format`, `--timezone`, `--ignore-display-error`, `--date-range-buffer`, `--use-clipboard`, `--output-format`, `--loop`, `--merge`, `--no-sap`, `--skip-existing`, `--with-prereqs`, `--output-date`, `--out-suffix`, `--multi-conn`, `--conn-count`. Defaults for variants, layouts, warehouse and clean-up come from the
+`--date-format`, `--timezone`, `--ignore-display-error`, `--date-range-buffer`, `--use-clipboard`, `--output-format`, `--loop`, `--merge`, `--no-sap`, `--skip-existing`, `--with-prereqs`, `--output-date`, `--out-suffix`, `--out-folder`, `--multi-conn`, `--conn-count`. Defaults for variants, layouts, warehouse and clean-up come from the
 optional `[abc.mustgo]` / `[abc.xdock]` / `[abc.toyota]` / `[abc.misc]` / `[abc.k2xx]` / `[abc.relabel]` / `[abc.repack]` / `[abc.nc_tsp]` / `[abc.inb_tsp]` / `[abc.add_del]` / `[abc.nc_masterpack]` / `[abc.redtag]` / `[abc.rma]` section (see [CONFIG.md](CONFIG.md)); there are no per-tcode flags for a report.
 
 ```bash
@@ -849,3 +850,27 @@ be saved: `--new-conn=logon` alone saves one). `--plan-dry-run` prints every com
 **`--new-conn=sso`:** like `--new-conn=logon` (a new connection through the SAP Logon window, `[new_conn] connection_name`, same logon lock and Ctrl-C cleanup) but the entry is started with plain Enter and SAP logs in through SSO: no credentials are read, typed or saved, and `--new-conn-user` is not allowed. A notice popup after logon (for example about earlier failed attempts) is confirmed with Enter; if the logon screen stays after `login_timeout_secs` the run stops with an error. In a plan, a job `{ sso = true, steps = [...] }` (no `user`) runs its steps this way.
 
 **Open a connection and stop:** with no run directive (no `--rname`, `--tcode`, loop, sequence, plan...), `--new-conn=sso` opens the SSO connection, logs in, **leaves it open** and exits; `--new-conn=logon --new-conn-user <name>` does the same with that saved login (a wildcard works) when it exists. If the named login is not saved, or no `--new-conn-user` is given, `--new-conn=logon` still only saves a login (asks user and password, never touches SAP). Ctrl-C during the logon closes the half-open connection; once it is logged in nothing is closed.
+
+## Scorecard reports (`pallets`, `dispatches`, `n999`, `util`)
+
+Port of the checked rows of the scorecard macro. Each is a normal `--rname` report for ONE day
+(`--run-date=2026-12-14`; `--loop` / `--merge` / `--output-format=xlsx` work as for the others) and writes
+`<reports_dir>\scorecard\<today>\<rname>\<MM-DD-YYYY>_<RNAME>_<TABLE>.tsv`:
+
+| rname | Flow | Tables | Config |
+|---|---|---|---|
+| `pallets` | VT11 -> VL06O -> ZVT11 Closed -> ZMDETPC (the `k2xx` flow; `date` = ZVT11 shipment end date, `-` if missing) | `vl06o`, `pivot` (plant x sum of `total`), `vt11`, `zvt11` | `[abc.pallets]` (the `[abc.k2xx]` keys) |
+| `dispatches` | VT11 (column widths optimised so `Seal Number 2` is complete) -> expedite / charter split | `dispatches`, `counts` | `[abc.dispatches]`: `vt11_variant`, `vt11_layout`, `exclude_trailer`, `exclude_seal`, and the rule groups `[[abc.dispatches.expedite_rules]]` / `[[abc.dispatches.charter_rules]]` (required; one block = AND, blocks = OR; whole-cell wildcard patterns) |
+| `n999` | LX03 error-bin list, rows with a text bin (`NOT-IN-BIN`) dropped like the macro's filter -> pivot plant x storage type (no data = no error bins: header-only tables) | `lx03`, `pivot` | `[abc.n999]`: `lx03_variant`, `lx03_layout`, `drop_text_bins` (default `true`; `false` keeps the text-bin rows) |
+| `util` | LX04 capacity overview read off the screen, one summary row per variant | `summary` (`variant`, `occupied`, `empty`, `usage`, `load`) | `[abc.util]`: `variants` (list), `storage_type` (the row kept) |
+
+`inb_tsp` is part of the scorecard too. A plan runs them all under one folder:
+
+```toml
+[plan.scorecard]
+out_folder = "scorecard"        # also --out-folder; inb_tsp then writes to scorecard\<date>\inb_tsp
+jobs = [ { user = "login1", steps = [ { rname = "pallets,dispatches,n999,util,inb_tsp" } ] } ]
+```
+
+`sap_automation --run-plan scorecard --run-date 2026-12-14`. Not part of this tool (the macro's unchecked rows): `yard`
+and `missing_mat`, which warehouse-util handles. Live status: run live by the owner 2026-12-15, works (the LX03 headless export, the VT11 optimise-widths menu and the LX04 label reading). Golden-tested offline against the real exports and macro sheets of 2026-12-14/15 (`tests/fixtures/{pallets,n999,dispatches,util}`). `util` reads the six labels of a row in column order (their columns shift with the number width); a variant whose storage type row is missing or incomplete stops the run.

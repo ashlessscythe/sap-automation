@@ -55,6 +55,9 @@ pub struct VT11Params {
     /// blanked (a variant may prefill them), no actual-end date is typed, and a `K_ERDAT` field
     /// that cannot be set is an error. `false` keeps the behaviour of every other flow.
     pub created_only: bool,
+    /// `dispatches`: select the list menu entry that optimises the column widths before the export,
+    /// so long texts (`Seal Number 2`) are not cut in the text file. `false` keeps every other flow.
+    pub optimize_columns: bool,
 }
 
 impl Default for VT11Params {
@@ -78,6 +81,7 @@ impl Default for VT11Params {
             created_range: None,
             export_target: None,
             created_only: false,
+            optimize_columns: false,
         }
     }
 }
@@ -235,6 +239,9 @@ fn get_delivery_numbers_from_listcheck() -> Result<Vec<String>> {
 
 /// Menu paths tried (in order) by the headless export; same list as `try_open_local_file_export`.
 /// A candidate is only accepted when it opens a dialog titled "save list in file".
+/// List menu entry that optimises the column widths (recorded by the owner).
+const VT11_OPTIMIZE_COLUMNS_MENU: &str = "wnd[0]/mbar/menu[3]/menu[2]";
+
 const VT11_LOCAL_FILE_MENUS: &[&str] = &[
     "wnd[0]/mbar/menu[0]/menu[9]/menu[2]",
     "wnd[0]/mbar/menu[0]/menu[9]/menu[0]",
@@ -744,6 +751,22 @@ pub fn run_export_outcome(session: &GuiSession, params: &VT11Params) -> Result<E
             }
 
             println!("Layout is empty or zero-length. Exporting as-is.");
+        }
+    }
+
+    // `dispatches`: optimise the column widths (the list's Settings menu, from the owner's
+    // recording; the export shows the full seal text). Run live 2026-12-15 (works).
+    if params.optimize_columns {
+        let selected = session
+            .find_by_id(VT11_OPTIMIZE_COLUMNS_MENU.to_string())
+            .ok()
+            .and_then(|c| c.downcast::<GuiMenu>())
+            .map(|m| m.select().is_ok())
+            .unwrap_or(false);
+        if !selected {
+            return Ok(ExportOutcome::Error(
+                "VT11: optimize column width menu not found or not selectable".to_string(),
+            ));
         }
     }
 

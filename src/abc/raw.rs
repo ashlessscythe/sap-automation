@@ -379,6 +379,39 @@ pub const VL06O_ALIASES: &[(&str, &str)] = &[
     ("wun", "unit_of_weight"),
     ("soldto_pt", "soldto_party"),
 ];
+/// VT11 list of `dispatches` (layout `button`, optimised column widths: the titles are shortened
+/// to e.g. `Trailer #` / `Seal # 1`): list titles (sanitised) -> the names of the macro sheet.
+pub const VT11_DISPATCHES_ALIASES: &[(&str, &str)] = &[
+    ("shipment", "shipment_number"),
+    ("s", "ovtransport_status"),
+    ("shty", "shipment_type"),
+    ("tppt", "transportplanningpt"),
+    ("st", "shipping_type"),
+    ("servcagent", "service_agent"),
+    ("trailer_", "trailer_number"),
+    ("seal__1", "seal_number_1"),
+    ("description", "descripof_shipment"),
+    ("fa_tracking_id", "forwarding_agent_tracking_id"),
+    ("actdtechin", "actual_checkin_date"),
+    ("acldst", "actloadstart_time"),
+    ("actloadend", "act_loading_end"),
+    ("acldet", "act_load_end_time"),
+    ("shpcmpldte", "actshpmtcmpletdate"),
+    ("timetrpr", "acttranspproctime"),
+    ("currshipst", "currshipmentstart"),
+    ("actrst", "acttranspstarttime"),
+    ("actshipend", "actualshipmentend"),
+    ("acshet", "actshipmnt_end_time"),
+];
+/// LX03 bin status list (`n999`, layout `check_err`): short list titles -> the names of the macro
+/// sheet. The blank column after the bin is dropped by the loader.
+pub const LX03_ALIASES: &[(&str, &str)] = &[
+    ("plnt", "plant"),
+    ("sloc", "storage_location"),
+    ("typ", "storage_type"),
+    ("storagebin", "storage_bin"),
+    ("to_number", "transfer_order_no"),
+];
 pub const ZMDESNR_ALIASES: &[(&str, &str)] = &[
     ("lm_serial", "lm_serial_number"),
     ("parent_no", "parent_serial_number"),
@@ -445,7 +478,7 @@ pub const LT23_ALIASES: &[(&str, &str)] = &[
 ];
 
 /// Load + rename in one go. `tcode` is `vt11`, `vt11_inv` (INV list layout), `vt11_add_del`, `vt11_rma`, `vl06o`, `zmdesnr`,
-/// `lt23`, `zmdetpc`, `zvt11`, `nc_tsp`, `nc_masterpack`, `redtag` (both same as `nc_tsp`) or `inb_tsp`.
+/// `lt23`, `lx03`, `zmdetpc`, `zvt11`, `nc_tsp`, `nc_masterpack`, `redtag` (both same as `nc_tsp`) or `inb_tsp`.
 pub fn load_export_canonical(
     tcode: &str,
     name: &str,
@@ -460,6 +493,8 @@ pub fn load_export_canonical(
         "vl06o" => VL06O_ALIASES,
         "zmdesnr" => ZMDESNR_ALIASES,
         "lt23" => LT23_ALIASES,
+        "lx03" => LX03_ALIASES,
+        "vt11_dispatches" => VT11_DISPATCHES_ALIASES,
         "zmdetpc" => ZMDETPC_ALIASES,
         "zvt11" => ZVT11_ALIASES,
         "nc_tsp" | "nc_masterpack" | "redtag" => NC_TSP_ALIASES,

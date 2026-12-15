@@ -71,6 +71,12 @@ pub enum Step {
     FilterRedtag,
     /// rma: format `zvt11` as add_del, one `vl06o` row per delivery, `date` looked up from `zvt11`.
     FormatZvt11AndDate,
+    /// util: LX04 capacity overview of each variant, summary row.
+    Lx04Overview,
+    /// dispatches: expedite / charter split of the VT11 list.
+    FilterDispatches,
+    /// LX03 bin status list (n999) + pivot.
+    Lx03Bins,
     /// Write output tables.
     Save,
 }
@@ -285,6 +291,51 @@ pub const RMA: ReportDef = ReportDef {
     output_tables: &["zvt11", "vl06o", "vt11", "pivot"],
 };
 
+/// `pallets` (scorecard workbook rows 15-22): the `k2xx` flow (VT11 -> VL06O -> ZVT11 Closed ->
+/// ZMDETPC -> plain merge) with `date` looked up from the raw ZVT11 list; pivot plant / sum of
+/// `total`. Folder `scorecard`. No prerequisites.
+pub const PALLETS: ReportDef = ReportDef {
+    name: "pallets",
+    folder: "scorecard",
+    steps: &[
+        Step::Vt11,
+        Step::Vl06o,
+        Step::Zvt11Closed,
+        Step::Zmdetpc,
+        Step::MergeZmdetpcPlain,
+        Step::Save,
+    ],
+    output_tables: &["vl06o", "pivot", "vt11", "zvt11"],
+};
+
+/// `n999` (scorecard workbook rows 29-31, "999"): LX03 error-bin list (variant + layout) -> wide pivot plant x storage type. Folder `scorecard`. No prerequisites.
+pub const N999: ReportDef = ReportDef {
+    name: "n999",
+    folder: "scorecard",
+    steps: &[Step::Lx03Bins, Step::Save],
+    output_tables: &["lx03", "pivot"],
+};
+
+/// `dispatches` (scorecard workbook rows 25-27): VT11 (layout `button`, optimised column widths)
+/// -> expedite / charter split by configurable rule groups -> `dispatches` + `counts`. Folder
+/// `scorecard`. No prerequisites.
+pub const DISPATCHES: ReportDef = ReportDef {
+    name: "dispatches",
+    folder: "scorecard",
+    steps: &[Step::Vt11, Step::FilterDispatches, Step::Save],
+    output_tables: &["dispatches", "counts"],
+};
+
+/// `util` (scorecard workbook rows 49-55): LX04 capacity overview read off the screen for each
+/// configured variant -> one `summary` row per variant (occupied, empty, usage, load of the wanted
+/// storage type). Folder `scorecard`. No prerequisites.
+pub const UTIL: ReportDef = ReportDef {
+    name: "util",
+    folder: "scorecard",
+    steps: &[Step::Lx04Overview, Step::Save],
+    output_tables: &["summary"],
+};
+
 const REPORTS: &[ReportDef] = &[
     MUSTGO,
     XDOCK,
@@ -299,6 +350,10 @@ const REPORTS: &[ReportDef] = &[
     NC_MASTERPACK,
     REDTAG,
     RMA,
+    PALLETS,
+    N999,
+    DISPATCHES,
+    UTIL,
 ];
 
 /// Case-insensitive lookup by rName.
@@ -338,6 +393,28 @@ pub fn excel_weeknum(date: NaiveDate) -> u32 {
     ((date - w1).num_days() / 7) as u32 + 1
 }
 
+/// Top-level output folder: `--out-folder` when given, else the report's own.
+pub fn folder_name(def: &ReportDef) -> String {
+    crate::utils::cli_overrides::cli_overrides()
+        .out_folder
+        .clone()
+        .unwrap_or_else(|| def.folder.to_string())
+}
+
+/// `--out-folder` / plan `out_folder` value check: letters, digits, `_` and `-` only.
+pub fn check_folder_name(s: &str) -> Result<(), String> {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        Ok(())
+    } else {
+        Err(format!(
+            "the folder name takes letters, digits, `_` and `-` only (got `{s}`)"
+        ))
+    }
+}
+
 /// The report's own folder: the rName plus `--out-suffix` when given.
 fn dir_name(def: &ReportDef) -> String {
     let suffix = &crate::utils::cli_overrides::cli_overrides().out_suffix;
@@ -355,7 +432,7 @@ pub fn output_path(
     table: &str,
 ) -> PathBuf {
     let mut dir = reports_dir
-        .join(def.folder)
+        .join(folder_name(def))
         .join(today.format("%Y-%m-%d").to_string())
         .join(dir_name(def));
     if crate::utils::cli_overrides::output_format()
@@ -443,7 +520,7 @@ pub fn workbook_path(
     run_date: &RunDate,
 ) -> PathBuf {
     reports_dir
-        .join(def.folder)
+        .join(folder_name(def))
         .join(today.format("%Y-%m-%d").to_string())
         .join(dir_name(def))
         .join(format!(
@@ -462,7 +539,7 @@ pub fn merged_path(
     run_date: &RunDate,
 ) -> PathBuf {
     reports_dir
-        .join(def.folder)
+        .join(folder_name(def))
         .join(today.format("%Y-%m-%d").to_string())
         .join(dir_name(def))
         .join(format!(
@@ -499,6 +576,10 @@ mod tests {
         assert_eq!(tables("Repack"), ["snr_repack", "repack_sn", "pivot"]);
         assert!(tables("nope").is_empty());
         for n in report_names() {
+            // the scorecard reports `dispatches` (counts) and `util` (summary) have no pivot
+            if matches!(n, "dispatches" | "util") {
+                continue;
+            }
             assert!(tables(n).contains(&"pivot"), "{n}");
         }
     }

@@ -137,6 +137,12 @@ pub struct Cli {
     #[arg(long = "out-suffix", value_name = "TEXT", requires = "rname")]
     pub out_suffix: Option<String>,
 
+    /// Top-level output folder of `--rname` instead of the report's own (`ABC`, `INV`, ...):
+    /// `--out-folder scorecard` writes `<reports_dir>\scorecard\<date>\<rname>\`. Letters, digits,
+    /// `_` and `-` only. Give it again with `--skip-existing` / `--no-sap` to find those outputs.
+    #[arg(long = "out-folder", value_name = "NAME", requires = "rname")]
+    pub out_folder: Option<String>,
+
     /// Run date of --rname: `YYYY-MM-DD`, `YYYY-MM-DD..YYYY-MM-DD`, or a week `WK45` /
     /// `WK45/2026` (Sunday..Saturday, Excel WEEKNUM). A range or week is one run.
     #[arg(long, value_name = "DATE|A..B|WKnn", requires = "run_target")]
@@ -151,7 +157,8 @@ pub struct Cli {
         long = "run-plan",
         value_name = "NAME",
         conflicts_with_all = ["rname", "tcode", "new_conn", "iterate_loop", "merge", "no_sap",
-            "skip_existing", "with_prereqs", "multi_conn", "conn_count", "out_suffix"]
+            "skip_existing", "with_prereqs", "multi_conn", "conn_count", "out_suffix",
+            "out_folder"]
     )]
     pub run_plan: Option<String>,
 
@@ -663,6 +670,14 @@ impl Cli {
                 .map_err(|e| anyhow!("Invalid --rname value: {e}"))?;
         }
         let out_suffix = parse_out_suffix(self.out_suffix.as_deref())?;
+        let out_folder = match self.out_folder.as_deref().map(str::trim) {
+            None => None,
+            Some(f) => {
+                crate::abc::registry::check_folder_name(f)
+                    .map_err(|e| anyhow!("--out-folder: {e}"))?;
+                Some(f.to_string())
+            }
+        };
 
         let lt03 = crate::utils::cli_overrides::Lt03Cli {
             shipments: self
@@ -775,6 +790,7 @@ impl Cli {
             lt03,
             rname,
             out_suffix,
+            out_folder,
             run_date,
             tcode: self.tcode.as_ref().map(|s| s.to_uppercase()),
             layout: self.layout.clone(),
@@ -1039,6 +1055,22 @@ mod rname_tests {
         assert!(parse(&["--run-plan=w", "--new-conn=logon"]).is_err());
         // --run-date alone is still refused
         assert!(parse(&["--run-date=WK49"]).is_err());
+    }
+
+    #[test]
+    fn out_folder() {
+        let base = ["--rname=pallets", "--run-date=2026-12-14"];
+        let with = |v: &str| {
+            let flag = format!("--out-folder={v}");
+            ov(&[base[0], base[1], &flag]).map(|o| o.out_folder)
+        };
+        assert_eq!(ov(&base).unwrap().out_folder, None);
+        assert_eq!(with("scorecard").unwrap().as_deref(), Some("scorecard"));
+        assert_eq!(with("a-b_1").unwrap().as_deref(), Some("a-b_1"));
+        for bad in ["", "a\\b", "..", "a b"] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
+        assert!(parse(&["--out-folder=scorecard"]).is_err());
     }
 
     #[test]

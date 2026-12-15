@@ -60,7 +60,7 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
             "plant",
             Measure::CountNonBlank("lm_serial_number"),
         ),
-        "xdock" | "toyota" | "k2xx" => s("vl06o", "plant", Measure::Sum("total")),
+        "xdock" | "toyota" | "k2xx" | "pallets" => s("vl06o", "plant", Measure::Sum("total")),
         "misc" => s(
             "vl06o",
             "shipping_pointreceiving_pt",
@@ -89,6 +89,8 @@ pub fn weekly_pivot_spec(rname: &str) -> Option<WeeklyPivotSpec> {
         "rma" => s("vl06o", "plant", Measure::Sum("total")),
         // nc_masterpack: its pivot is filtered to stat_2 = PAL, no plain weekly measure fits: no weekly sheet.
         "nc_masterpack" => None,
+        // scorecard: n999 is a stock snapshot, dispatches and util have no plant x total measure
+        "n999" | "dispatches" | "util" => None,
         _ => None,
     }
 }
@@ -285,7 +287,7 @@ mod tests {
     #[test]
     fn every_rname_has_a_spec() {
         for n in super::super::registry::report_names() {
-            if n == "nc_masterpack" {
+            if matches!(n, "nc_masterpack" | "n999" | "dispatches" | "util") {
                 assert!(weekly_pivot_spec(n).is_none());
                 continue;
             }

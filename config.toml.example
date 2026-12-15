@@ -255,6 +255,51 @@ drop_nonblank_parent = true         # drop child rows (non-blank parent serial n
 [layouts.ZMDESNR.u_activity]
 columns = ["LM Serial Number", "Status", "Parent serial number", "Plant", "Warehouse Number", "Storage Location", "Delivery", "", "Created By", "Created On", "Time", "Storage Bin", "Storage Bin", "Time Stamp"]
 
+# ---- scorecard reports (folder `scorecard`): pallets, dispatches, n999, util ----
+[abc.pallets]                       # VT11 -> VL06O -> ZVT11 Closed -> ZMDETPC; `date` from the ZVT11 shipment end date (placeholders)
+vt11_variant = "VT11_PALLETS_VARIANT"
+vt11_layout = "VT11_PALLETS_LAYOUT"
+monday_include_sunday = false
+vl06o_variant = ""                  # optional; empty = no variant
+vl06o_layout = "VL06O_PALLETS_LAYOUT"
+zvt11_variant = "ZVT11_PALLETS_VARIANT"
+zvt11_layout = "ZVT11_PALLETS_LAYOUT"
+zvt11_days = 100                    # ZVT11 Closed window: run date +- this many days
+zmdetpc_variant = "ZMDETPC_VARIANT"
+
+[abc.dispatches]                    # VT11 (column widths optimised, so Seal Number 2 is complete) -> expedite / charter split
+vt11_variant = "VT11_DISPATCHES_VARIANT"
+vt11_layout = "VT11_DISPATCHES_LAYOUT"
+exclude_trailer = ["tunnel"]        # rows whose trailer contains one of these words are dropped (case-insensitive)
+exclude_seal = ["scrap"]            # rows whose seal contains one of these words are dropped
+# Rule groups: the keys of ONE block must all match, the blocks are alternatives. Values are whole-cell patterns
+# (`*` / `?` wildcards, case-insensitive; write `E*` for "starts with E"). Columns: shipment_number, ovtransport_status,
+# shipment_type, transportplanningpt, seal_number_2, shipping_type, service_agent, trailer_number, seal_number_1,
+# descripof_shipment, forwarding_agent_tracking_id, actual_checkin_date, actloadstart_time, act_loading_end,
+# act_load_end_time, actshpmtcmpletdate, acttranspproctime, currshipmentstart, acttranspstarttime, actualshipmentend,
+# actshipmnt_end_time. At least one of expedite_rules / charter_rules is required (no default).
+[[abc.dispatches.expedite_rules]]
+seal_number_2 = "*MARK1*"
+[[abc.dispatches.expedite_rules]]
+shipping_type = "X*"
+[[abc.dispatches.expedite_rules]]
+service_agent = "CARR1*"
+forwarding_agent_tracking_id = "TRK1*"
+[[abc.dispatches.charter_rules]]
+seal_number_2 = "*CHARTER*"
+[[abc.dispatches.charter_rules]]
+transportplanningpt = "TP99*"
+service_agent = "CARR2*"
+
+[abc.n999]                          # LX03 error-bin list (the macro's "999"): pivot plant x storage type
+lx03_variant = "LX03_N999_VARIANT"
+lx03_layout = "LX03_N999_LAYOUT"
+drop_text_bins = true               # drop rows whose storage bin is text (NOT-IN-BIN), like the macro; false keeps them (then the pivot has a column for their storage type)
+
+[abc.util]                          # LX04 capacity overview read off the screen; one summary row per variant
+variants = ["LX04_VARIANT_1", "LX04_VARIANT_2"]
+storage_type = "ST01"               # the row of this storage type is the summary row
+
 [abc.manual_to]                     # `--tcode lt03`: shipments -> VL06O -> ZMDESNR by material -> LT03 per delivery
 vl06o_variant = "MANUAL_TO_VL06O_VARIANT"
 vl06o_layout = "MANUAL_TO_VL06O_LAYOUT"
@@ -321,3 +366,13 @@ connection_name = "01. XXX - ERP Example"   # REQUIRED: entry name in the SAP Lo
 #   ] },
 #   # { sso = true, steps = [ { rname = "xdock" } ] },   # SSO logon: no saved login needed
 # ]
+
+# --run-plan scorecard --run-date 2026-12-14   (all outputs under <reports_dir>\scorecard\<today>\<rname>\)
+# `user` = a saved --new-conn-user login; `out_folder` replaces the report's own top-level folder (also --out-folder)
+[plan.scorecard]
+out_folder = "scorecard"
+jobs = [
+  { user = "login1", steps = [
+      { rname = "pallets,dispatches,n999,util,inb_tsp" },
+  ] },
+]

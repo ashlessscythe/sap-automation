@@ -16,7 +16,7 @@
 //! ]
 //! ```
 //!
-//! Inherited options (`out_suffix`, `output_format`, `skip_existing`): step > job > plan >
+//! Inherited options (`out_suffix`, `out_folder`, `output_format`, `skip_existing`): step > job > plan >
 //! `--output-format` of the `--run-plan` command. Pure parts (parsing, inheritance, argument
 //! building, job selection, the scheduler over a `StepRunner` seam) are unit tested; nothing
 //! here touches SAP itself.
@@ -44,6 +44,8 @@ const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(45);
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Inherit {
     pub out_suffix: Option<String>,
+    /// Top-level report folder instead of the report's own (`--out-folder`).
+    pub out_folder: Option<String>,
     pub output_format: Option<String>,
     pub skip_existing: Option<bool>,
 }
@@ -53,6 +55,7 @@ impl Inherit {
     fn over(&self, base: &Inherit) -> Inherit {
         Inherit {
             out_suffix: self.out_suffix.clone().or_else(|| base.out_suffix.clone()),
+            out_folder: self.out_folder.clone().or_else(|| base.out_folder.clone()),
             output_format: self
                 .output_format
                 .clone()
@@ -88,12 +91,19 @@ pub struct Plan {
     pub jobs: Vec<Job>,
 }
 
-const PLAN_KEYS: &[&str] = &["out_suffix", "output_format", "skip_existing", "jobs"];
+const PLAN_KEYS: &[&str] = &[
+    "out_suffix",
+    "out_folder",
+    "output_format",
+    "skip_existing",
+    "jobs",
+];
 const JOB_KEYS: &[&str] = &[
     "user",
     "sso",
     "stop_on_error",
     "out_suffix",
+    "out_folder",
     "output_format",
     "skip_existing",
     "steps",
@@ -103,6 +113,7 @@ const STEP_KEYS: &[&str] = &[
     "loop",
     "merge",
     "out_suffix",
+    "out_folder",
     "output_format",
     "skip_existing",
 ];
@@ -140,12 +151,17 @@ fn inherit_from(t: &toml::value::Table, what: &str) -> Result<Inherit> {
     if let Some(s) = &out_suffix {
         check_suffix(s).map_err(|e| anyhow!("{what}: {e}"))?;
     }
+    let out_folder = get_str(t, "out_folder", what)?;
+    if let Some(s) = &out_folder {
+        crate::abc::registry::check_folder_name(s).map_err(|e| anyhow!("{what}: {e}"))?;
+    }
     let output_format = get_str(t, "output_format", what)?;
     if let Some(f) = &output_format {
         check_format(f).map_err(|e| anyhow!("{what}: {e}"))?;
     }
     Ok(Inherit {
         out_suffix,
+        out_folder,
         output_format: output_format.map(|f| f.to_ascii_lowercase()),
         skip_existing: get_bool(t, "skip_existing", what)?,
     })
@@ -351,6 +367,9 @@ pub fn step_args(
     }
     if let Some(s) = eff.out_suffix {
         a.push(format!("--out-suffix={s}"));
+    }
+    if let Some(s) = eff.out_folder {
+        a.push(format!("--out-folder={s}"));
     }
     if let Some(f) = eff.output_format {
         a.push(format!("--output-format={f}"));
@@ -700,6 +719,32 @@ jobs = [
         assert_eq!(p.jobs[1].steps[0].rnames, ["xdock", "misc"]);
         assert_eq!(p.jobs[1].steps[1].rnames, ["add_del"]);
         assert!(p.jobs[1].stop_on_error && !p.jobs[0].stop_on_error);
+    }
+
+    #[test]
+    fn out_folder_is_inherited_validated_and_passed_on() {
+        let has = |a: &[String], s: &str| a.iter().any(|x| x == s);
+        let p = parse_plan(
+            Some(&plans(
+                "[plan.p]\nout_folder = \"scorecard\"\njobs = [ { user = \"u\", steps = [ { rname = \"pallets,inb_tsp\" }, { rname = \"xdock\", out_folder = \"other\" } ] } ]",
+            )),
+            "p",
+        )
+        .unwrap();
+        let d = Inherit::default();
+        let a = step_args("2026-12-14", &d, &p, &p.jobs[0], &p.jobs[0].steps[0]);
+        assert!(has(&a, "--out-folder=scorecard"));
+        let a = step_args("2026-12-14", &d, &p, &p.jobs[0], &p.jobs[0].steps[1]);
+        assert!(has(&a, "--out-folder=other") && !has(&a, "--out-folder=scorecard"));
+        let bad = parse_plan(
+            Some(&plans(
+                "[plan.p]\nout_folder = \"a b\"\njobs = [ { user = \"u\", steps = [ { rname = \"xdock\" } ] } ]",
+            )),
+            "p",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(bad.contains("folder name"), "{bad}");
     }
 
     #[test]

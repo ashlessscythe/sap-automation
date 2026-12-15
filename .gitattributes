@@ -31,3 +31,6 @@ tests/fixtures/add_del/real/** -text
 tests/fixtures/nc_masterpack/real/** -text
 tests/fixtures/redtag/real/** -text
 tests/fixtures/rma/real/** -text
+tests/fixtures/pallets/real/** -text
+tests/fixtures/n999/real/** -text
+tests/fixtures/dispatches/real/** -text

@@ -340,6 +340,9 @@ pub struct CliOverrides {
     /// `--out-suffix`, normalised (`_cs`): appended to the report output folder name.
     pub out_suffix: Option<String>,
 
+    /// `--out-folder`: top-level output folder instead of the report's own.
+    pub out_folder: Option<String>,
+
     /// `--output-date`: the date folder of the outputs instead of the real today.
     pub output_date: Option<NaiveDate>,
 
@@ -541,6 +544,9 @@ impl CliOverrides {
         }
         if let Some(v) = &self.out_suffix {
             parts.push(format!("--out-suffix={v}"));
+        }
+        if let Some(v) = &self.out_folder {
+            parts.push(format!("--out-folder={v}"));
         }
         if let Some(v) = &self.run_date {
             parts.push(format!(

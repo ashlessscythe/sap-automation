@@ -1,4 +1,5 @@
-use crate::utils::export_outcome::ExportOutcome;
+use crate::utils::export_outcome::{classify_after_execute, ClassifyOptions, ExportOutcome};
+use crate::utils::sap_export_utils::{export_to_target, ExportTarget};
 use sap_scripting::*;
 use windows::core::Result;
 
@@ -17,6 +18,11 @@ pub struct LX03Params {
     pub layout_row: Option<String>,
     pub export_type: Option<u8>,
     pub t_code: String,
+    /// Headless export (`abc` reports): classify the screen after execute and save the list as a
+    /// local file at this target. `None` keeps the legacy behaviour (config export type / Excel).
+    pub export_target: Option<ExportTarget>,
+    /// With `export_target`: treat "no display authorization" as harmless.
+    pub ignore_display_error: bool,
 }
 
 impl Default for LX03Params {
@@ -26,9 +32,14 @@ impl Default for LX03Params {
             layout_row: None,
             export_type: None,
             t_code: "LX03".to_string(),
+            export_target: None,
+            ignore_display_error: false,
         }
     }
 }
+
+/// Menu entry of the local-file export (same one the legacy path uses).
+const LX03_LOCAL_FILE_MENUS: &[&str] = &["wnd[0]/mbar/menu[0]/menu[1]/menu[2]"];
 
 /// Resolve local-file export type when configured. `None` means use Excel `.xlsx`.
 fn resolve_export_type(params: &LX03Params) -> Option<u8> {
@@ -90,6 +101,18 @@ pub fn run_export_outcome(session: &GuiSession, params: &LX03Params) -> Result<E
                 return Ok(ExportOutcome::Error("LX03: export step failed".to_string()));
             }
         }
+    }
+
+    // Headless export of the abc reports (`n999`): a screen check, then the local file at the target.
+    if let Some(target) = &params.export_target {
+        let opts = ClassifyOptions {
+            ignore_display_error: params.ignore_display_error,
+        };
+        if let Some(o) = classify_after_execute(session, "LX03", "/usr/ctxtP_LGNUM", opts)? {
+            println!("LX03 outcome after execute: {o:?}");
+            return Ok(o);
+        }
+        return export_to_target(session, "LX03", LX03_LOCAL_FILE_MENUS, target);
     }
 
     // Local file when export_type is set; otherwise Excel .xlsx (ZMDESNR parity).

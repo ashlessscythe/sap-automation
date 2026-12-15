@@ -16,9 +16,11 @@
 #![allow(dead_code)]
 
 use super::add_del_runner::{AddDelSteps, Vt22Output};
+use super::dispatches_runner::DispatchesSteps;
 use super::inb_tsp_runner::InbTspSteps;
 use super::inv_runner::{InvSteps, MiscSteps};
 use super::k2xx_runner::K2xxSteps;
+use super::n999_runner::N999Steps;
 use super::nc_masterpack_runner::NcMasterpackSteps;
 use super::nc_tsp_runner::NcTspSteps;
 use super::raw::RawOptions;
@@ -28,7 +30,9 @@ use super::repack_runner::RepackSteps;
 use super::rma_runner::{RmaSteps, Vt11DateField};
 use super::run::RunDate;
 use super::runner::{outcome_to_output, SapSteps, StepOutput};
+use super::util_runner::UtilSteps;
 use crate::lt23::LT23Params;
+use crate::lx03::LX03Params;
 use crate::utils::export_outcome::ExportOutcome;
 use crate::utils::sap_export_utils::{export_file_name, ExportTarget};
 use crate::vl06o::VL06OParams;
@@ -620,6 +624,76 @@ impl InvSteps for RealSapSteps<'_> {
         let outcome = crate::zmdetpc::run_export_outcome(self.session, &params)
             .map_err(|e| anyhow!("zmdetpc: SAP step failed: {e}"))?;
         finish_step(&self.cfg, "zmdetpc", outcome)
+    }
+}
+
+/// `dispatches` VT11: [`inv_vt11_params`] (variant, layout `button`) with the column widths
+/// optimised so `Seal Number 2` is complete.
+pub fn dispatches_vt11_params(
+    cfg: &MustgoSapConfig,
+    date: &RunDate,
+    variant: &str,
+    layout: &str,
+    target: ExportTarget,
+) -> VT11Params {
+    VT11Params {
+        optimize_columns: true,
+        ..inv_vt11_params(cfg, date, variant, layout, target)
+    }
+}
+
+impl DispatchesSteps for RealSapSteps<'_> {
+    fn vt11(&mut self, date: &RunDate, variant: &str, layout: &str) -> Result<StepOutput> {
+        let (target, _) = self.target("VT11");
+        let params = dispatches_vt11_params(&self.cfg, date, variant, layout, target);
+        let outcome = crate::vt11::run_export_outcome(self.session, &params)
+            .map_err(|e| anyhow!("vt11: SAP step failed: {e}"))?;
+        finish_step(&self.cfg, "vt11_dispatches", outcome)
+    }
+}
+
+impl UtilSteps for RealSapSteps<'_> {
+    fn lx04(&mut self, variant: &str) -> Result<StepOutput> {
+        let params = crate::lx04::Lx04Params {
+            variant: Some(variant.to_string()).filter(|v| !v.trim().is_empty()),
+            ignore_display_error: self.cfg.ignore_display_error,
+        };
+        match crate::lx04::read_overview(self.session, &params)
+            .map_err(|e| anyhow!("lx04: SAP step failed: {e}"))?
+        {
+            crate::lx04::Lx04Reading::Rows(rows) => {
+                Ok(StepOutput::Table(super::util::screen_table(&rows)))
+            }
+            crate::lx04::Lx04Reading::NoData(m) => Ok(StepOutput::NoData(m)),
+            crate::lx04::Lx04Reading::Error(m) => Err(anyhow!("lx04: {m}")),
+        }
+    }
+}
+
+/// `n999` LX03: variant and layout of the report, headless text export to `target`.
+pub fn n999_lx03_params(
+    cfg: &MustgoSapConfig,
+    variant: &str,
+    layout: &str,
+    target: ExportTarget,
+) -> LX03Params {
+    LX03Params {
+        sap_variant_name: Some(variant.to_string()).filter(|v| !v.trim().is_empty()),
+        layout_row: Some(layout.to_string()).filter(|l| !l.trim().is_empty()),
+        export_type: Some(target.export_type),
+        export_target: Some(target),
+        ignore_display_error: cfg.ignore_display_error,
+        ..LX03Params::default()
+    }
+}
+
+impl N999Steps for RealSapSteps<'_> {
+    fn lx03(&mut self, variant: &str, layout: &str) -> Result<StepOutput> {
+        let (target, _) = self.target("LX03");
+        let params = n999_lx03_params(&self.cfg, variant, layout, target);
+        let outcome = crate::lx03::run_export_outcome(self.session, &params)
+            .map_err(|e| anyhow!("lx03: SAP step failed: {e}"))?;
+        finish_step(&self.cfg, "lx03", outcome)
     }
 }
 

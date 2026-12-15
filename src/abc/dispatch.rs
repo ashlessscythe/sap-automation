@@ -116,14 +116,18 @@
 
 use super::adapters::{MustgoSapConfig, RealSapSteps};
 use super::add_del_runner::{run_add_del, AddDelSelection, AddDelSummary};
+use super::dispatches::{self, DispatchRules, RuleGroup};
+use super::dispatches_runner::{run_dispatches, DispatchesSelection, DispatchesSummary};
 use super::inb_tsp::InbTspRules;
 use super::inb_tsp_runner::{run_inb_tsp, InbTspSelection, InbTspSummary};
 use super::inv_runner::{run_misc, run_toyota, run_xdock, InvSelection, InvSummary};
 use super::k2xx_runner::{run_k2xx, K2xxSelection, K2xxSummary};
+use super::n999_runner::{run_n999, N999Selection, N999Summary};
 use super::nc_masterpack::NcMasterpackRules;
 use super::nc_masterpack_runner::{run_nc_masterpack, NcMasterpackSelection, NcMasterpackSummary};
 use super::nc_tsp::NcTspRules;
 use super::nc_tsp_runner::{run_nc_tsp, NcTspSelection, NcTspSummary};
+use super::pallets_runner::run_pallets;
 use super::raw::RawOptions;
 use super::redtag::RedtagRules;
 use super::redtag_runner::{run_redtag, RedtagSelection, RedtagSummary};
@@ -135,6 +139,7 @@ use super::repack_runner::{run_repack, RepackSelection, RepackSummary};
 use super::rma_runner::{run_rma, RmaSelection, RmaSummary, Vt11DateField};
 use super::run::RunDate;
 use super::runner::{run_mustgo, NoDataError, OutputSpec, RunSummary};
+use super::util_runner::{run_util, UtilSelection, UtilSummary};
 use anyhow::{anyhow, Result};
 use sap_scripting::GuiSession;
 use std::path::PathBuf;
@@ -338,8 +343,12 @@ pub struct ResolvedK2xx {
 
 /// CLI > `[abc.k2xx]` > `[global]` > defaults (spec 5.5). A negative `zvt11_days` is ignored.
 pub fn resolve_k2xx(input: &ResolveInput) -> ResolvedK2xx {
+    resolve_k2xx_like(input, K2xxSelection::default())
+}
+
+/// The `k2xx` keys over the defaults `d` (also used by `pallets`, which runs the same steps).
+fn resolve_k2xx_like(input: &ResolveInput, d: K2xxSelection) -> ResolvedK2xx {
     let base = resolve_mustgo(input);
-    let d = K2xxSelection::default();
     let sel = K2xxSelection {
         vt11_variant: s(&input.section, "vt11_variant").unwrap_or(d.vt11_variant),
         vt11_layout: s(&input.section, "vt11_layout").unwrap_or(d.vt11_layout),
@@ -364,6 +373,195 @@ pub fn resolve_k2xx(input: &ResolveInput) -> ResolvedK2xx {
 /// Resolve `k2xx` from the CLI overrides and `config.toml` (section `[abc.k2xx]`).
 pub fn resolve_k2xx_from_environment() -> ResolvedK2xx {
     resolve_k2xx(&environment_input("k2xx"))
+}
+
+/// Effective settings of a `dispatches` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedDispatches {
+    pub cfg: MustgoSapConfig,
+    pub sel: DispatchesSelection,
+    /// Root of the outputs (`<reports_dir>\scorecard\<today>\dispatches\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// `[[abc.dispatches.<key>]]`: array of tables `column = "criterion"` (all strings).
+fn rule_groups(section: &Option<toml::Value>, key: &str) -> Result<Vec<RuleGroup>> {
+    let Some(v) = section.as_ref().and_then(|v| v.get(key)) else {
+        return Ok(Vec::new());
+    };
+    let arr = v.as_array().ok_or_else(|| {
+        anyhow!("dispatches: {key} must be an array of tables ([[abc.dispatches.{key}]])")
+    })?;
+    arr.iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let tbl = t
+                .as_table()
+                .ok_or_else(|| anyhow!("dispatches: {key} block {} must be a table", i + 1))?;
+            tbl.iter()
+                .map(|(col, val)| {
+                    val.as_str()
+                        .map(|s| (col.clone(), s.to_string()))
+                        .ok_or_else(|| {
+                            anyhow!(
+                                "dispatches: {key} block {}: '{col}' must be a string",
+                                i + 1
+                            )
+                        })
+                })
+                .collect::<Result<RuleGroup>>()
+        })
+        .collect()
+}
+
+/// CLI > `[abc.dispatches]` > `[global]` > placeholder defaults. The rule groups have no default:
+/// a missing or malformed rule set is an error before SAP is touched.
+pub fn resolve_dispatches(input: &ResolveInput) -> Result<ResolvedDispatches> {
+    let base = resolve_mustgo(input);
+    let d = DispatchesSelection::default();
+    let rules = DispatchRules {
+        expedite: rule_groups(&input.section, "expedite_rules")?,
+        charter: rule_groups(&input.section, "charter_rules")?,
+        exclude_trailer: str_list(&input.section, "exclude_trailer").unwrap_or_default(),
+        exclude_seal: str_list(&input.section, "exclude_seal").unwrap_or_default(),
+    };
+    dispatches::check_rules(&rules)?;
+    Ok(ResolvedDispatches {
+        cfg: base.cfg,
+        sel: DispatchesSelection {
+            vt11_variant: s(&input.section, "vt11_variant").unwrap_or(d.vt11_variant),
+            vt11_layout: s(&input.section, "vt11_layout").unwrap_or(d.vt11_layout),
+            rules,
+        },
+        reports_dir: base.reports_dir,
+    })
+}
+
+/// Resolve `dispatches` from the CLI overrides and `config.toml` (section `[abc.dispatches]`).
+pub fn resolve_dispatches_from_environment() -> Result<ResolvedDispatches> {
+    resolve_dispatches(&environment_input("dispatches"))
+}
+
+/// Printable summary lines of a finished `dispatches` run.
+pub fn dispatches_summary_lines(name: &str, s: &DispatchesSummary) -> Vec<String> {
+    let mut v = vec![
+        format!("{name} finished (date {})", s.export_date),
+        format!(
+            "  vt11 rows {}, dispatches {} (expedites {}, charters {})",
+            s.vt11_rows, s.dispatches, s.expedites, s.charters
+        ),
+    ];
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
+/// Effective settings of a `util` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedUtil {
+    pub cfg: MustgoSapConfig,
+    pub sel: UtilSelection,
+    /// Root of the outputs (`<reports_dir>\scorecard\<today>\util\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// CLI > `[abc.util]` (`variants`, `storage_type`) > `[global]` > neutral placeholder defaults. An
+/// empty `variants` list is an error.
+pub fn resolve_util(input: &ResolveInput) -> Result<ResolvedUtil> {
+    let base = resolve_mustgo(input);
+    let d = UtilSelection::default();
+    let variants = match input.section.as_ref().and_then(|v| v.get("variants")) {
+        None => d.variants,
+        Some(_) => str_list(&input.section, "variants").ok_or_else(|| {
+            anyhow!("util: [abc.util] variants must be a non-empty list of names")
+        })?,
+    };
+    Ok(ResolvedUtil {
+        cfg: base.cfg,
+        sel: UtilSelection {
+            variants,
+            storage_type: s(&input.section, "storage_type").unwrap_or(d.storage_type),
+        },
+        reports_dir: base.reports_dir,
+    })
+}
+
+/// Resolve `util` from the CLI overrides and `config.toml` (section `[abc.util]`).
+pub fn resolve_util_from_environment() -> Result<ResolvedUtil> {
+    resolve_util(&environment_input("util"))
+}
+
+/// Printable summary lines of a finished `util` run.
+pub fn util_summary_lines(name: &str, s: &UtilSummary) -> Vec<String> {
+    let mut v = vec![
+        format!("{name} finished (date {})", s.export_date),
+        format!("  variants {}", s.variants),
+    ];
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
+/// Effective settings of an `n999` run.
+#[derive(Debug, Clone)]
+pub struct ResolvedN999 {
+    pub cfg: MustgoSapConfig,
+    pub sel: N999Selection,
+    /// Root of the outputs (`<reports_dir>\scorecard\<today>\n999\...`).
+    pub reports_dir: PathBuf,
+}
+
+/// CLI > `[abc.n999]` (`lx03_variant`, `lx03_layout`, `drop_text_bins`) > `[global]` > neutral placeholder defaults.
+pub fn resolve_n999(input: &ResolveInput) -> ResolvedN999 {
+    let base = resolve_mustgo(input);
+    let d = N999Selection::default();
+    ResolvedN999 {
+        cfg: base.cfg,
+        sel: N999Selection {
+            lx03_variant: s(&input.section, "lx03_variant").unwrap_or(d.lx03_variant),
+            lx03_layout: s(&input.section, "lx03_layout").unwrap_or(d.lx03_layout),
+            drop_text_bins: b(&input.section, "drop_text_bins").unwrap_or(d.drop_text_bins),
+        },
+        reports_dir: base.reports_dir,
+    }
+}
+
+/// Resolve `n999` from the CLI overrides and `config.toml` (section `[abc.n999]`).
+pub fn resolve_n999_from_environment() -> ResolvedN999 {
+    resolve_n999(&environment_input("n999"))
+}
+
+/// Printable summary lines of a finished `n999` run.
+pub fn n999_summary_lines(name: &str, s: &N999Summary) -> Vec<String> {
+    let mut v = vec![
+        format!("{name} finished (date {})", s.export_date),
+        format!("  rows: lx03 {}, pivot {}", s.lx03_rows, s.pivot_rows),
+    ];
+    if s.empty {
+        v.push("  no error bins: the tables are header-only".to_string());
+    }
+    v.extend(s.outputs.iter().map(|p| format!("  wrote {}", p.display())));
+    v
+}
+
+/// Resolve `pallets` (`[abc.pallets]`, the `k2xx` keys; neutral placeholder defaults, no Monday
+/// shift).
+pub fn resolve_pallets(input: &ResolveInput) -> ResolvedK2xx {
+    resolve_k2xx_like(
+        input,
+        K2xxSelection {
+            vt11_variant: "VT11_PALLETS_VARIANT".to_string(),
+            vt11_layout: "VT11_PALLETS_LAYOUT".to_string(),
+            monday_include_sunday: false,
+            vl06o_layout: "VL06O_PALLETS_LAYOUT".to_string(),
+            zvt11_variant: "ZVT11_PALLETS_VARIANT".to_string(),
+            zvt11_layout: "ZVT11_PALLETS_LAYOUT".to_string(),
+            ..K2xxSelection::default()
+        },
+    )
+}
+
+/// Resolve `pallets` from the CLI overrides and `config.toml` (section `[abc.pallets]`).
+pub fn resolve_pallets_from_environment() -> ResolvedK2xx {
+    resolve_pallets(&environment_input("pallets"))
 }
 
 /// Printable summary lines of a finished `k2xx` run.
@@ -1086,6 +1284,10 @@ pub fn runnable_reports() -> &'static [&'static str] {
         "nc_masterpack",
         "redtag",
         "rma",
+        "pallets",
+        "n999",
+        "dispatches",
+        "util",
     ]
 }
 
@@ -1246,6 +1448,48 @@ pub fn run_report_on(
             let mut steps = RealSapSteps::new(session, resolved.cfg);
             run_k2xx(&mut steps, date, &resolved.sel, &out)
                 .map(|s| (k2xx_summary_lines(name, &s), s.outputs))
+        }
+        "pallets" => {
+            let resolved = resolve_pallets_from_environment();
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_pallets(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (k2xx_summary_lines(name, &s), s.outputs))
+        }
+        "dispatches" => resolve_dispatches_from_environment().and_then(|resolved| {
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_dispatches(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (dispatches_summary_lines(name, &s), s.outputs))
+        }),
+        "util" => resolve_util_from_environment().and_then(|resolved| {
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_util(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (util_summary_lines(name, &s), s.outputs))
+        }),
+        "n999" => {
+            let resolved = resolve_n999_from_environment();
+            let out = OutputSpec {
+                reports_dir: resolved.reports_dir.clone(),
+                today,
+            };
+            announce(name, date, &resolved.cfg.export_dir, &out);
+            let mut steps = RealSapSteps::new(session, resolved.cfg);
+            run_n999(&mut steps, date, &resolved.sel, &out)
+                .map(|s| (n999_summary_lines(name, &s), s.outputs))
         }
         "relabel" => {
             let resolved = resolve_relabel_from_environment();

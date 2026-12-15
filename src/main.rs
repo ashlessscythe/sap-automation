@@ -49,6 +49,7 @@ mod lt03_summary;
 mod lt23;
 mod lx03;
 mod lx03_module;
+mod lx04;
 mod mm60;
 mod mm60_module;
 mod tui;
